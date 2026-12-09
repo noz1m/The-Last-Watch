@@ -1,0 +1,23 @@
+{
+    "name": "TheLastWatch.Bootstrap.Editor.Tests",
+    "rootNamespace": "TheLastWatch.Networking.Bootstrap.Editor.Tests",
+    "references": [
+        "TheLastWatch.Bootstrap"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "optionalUnityReferences": [
+        "TestAssemblies"
+    ],
+    "noEngineReferences": false
+}

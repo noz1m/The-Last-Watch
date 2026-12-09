@@ -1,0 +1,21 @@
+{
+    "name": "TheLastWatch.Bootstrap",
+    "rootNamespace": "TheLastWatch.Networking.Bootstrap",
+    "references": [
+        "TheLastWatch.Core.Domain",
+        "TheLastWatch.Core.Application",
+        "TheLastWatch.Core.Infrastructure",
+        "Unity.InputSystem",
+        "Unity.RenderPipelines.Core.Runtime",
+        "Unity.RenderPipelines.Universal.Runtime"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

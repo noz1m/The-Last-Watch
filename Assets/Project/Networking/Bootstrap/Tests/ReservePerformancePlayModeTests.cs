@@ -1,0 +1,303 @@
+using System;
+using System.Collections;
+using System.Reflection;
+using System.Linq;
+using NUnit.Framework;
+using Unity.Profiling;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
+using UnityEngine.UI;
+using Object = UnityEngine.Object;
+
+namespace TheLastWatch.Networking.Bootstrap.Tests
+{
+    public sealed class ReservePerformancePlayModeTests
+    {
+        [UnityTest]
+        public IEnumerator WildlifeRoamsWithinReserveAndGroundAnimalsStayOnDryLand()
+        {
+            const string path = "Assets/Scenes/LastWatchPrototype.unity";
+            typeof(WorldAutoLoadController).GetField("freshScenePath", BindingFlags.Static | BindingFlags.NonPublic)
+                .SetValue(null, path);
+            yield return SceneManager.LoadSceneAsync(path, LoadSceneMode.Additive);
+            var scene = SceneManager.GetSceneByPath(path);
+            float originalTimeScale = Time.timeScale;
+            AsyncOperation unload = null;
+            try
+            {
+                var habitat = Object.FindAnyObjectByType<ReserveWildlifeHabitat>();
+                Assert.That(habitat, Is.Not.Null);
+                var wildlife = habitat.GetComponentsInChildren<ReserveWildlife>();
+                Assert.That(wildlife.Length, Is.EqualTo(52));
+                var starts = wildlife.Select(animal => animal.transform.position).ToArray();
+                var traveled = new float[wildlife.Length];
+                var terrain = Object.FindAnyObjectByType<Terrain>();
+                var outside = terrain.GetPosition() - Vector3.one;
+                Assert.That(habitat.IsInside(outside), Is.False);
+                var lake = GameObject.Find("Lake_ForestLake").transform.position;
+                Assert.That(habitat.IsWalkable(lake), Is.False);
+                Assert.That(habitat.IsFlyable(lake), Is.True);
+                Assert.That(habitat.IsFlyable(outside), Is.False);
+                Time.timeScale = 4f;
+                var finish = Time.time + 14f;
+                do
+                {
+                    yield return new WaitForSeconds(.35f);
+                    for (int i = 0; i < wildlife.Length; i++)
+                    {
+                        var animal = wildlife[i];
+                        var position = animal.transform.position;
+                        Assert.That(habitat.IsInside(position), Is.True, animal.name);
+                        if (!animal.name.Contains(" in flight"))
+                            Assert.That(habitat.IsWalkable(position), Is.True, animal.name);
+                        else Assert.That(habitat.IsFlyable(position), Is.True, animal.name);
+                        var displacement = Vector3.ProjectOnPlane(position - starts[i], Vector3.up).magnitude;
+                        traveled[i] = Mathf.Max(displacement, traveled[i]);
+                    }
+                } while (Time.time < finish);
+                Assert.That(traveled.Count(distance => distance > 1.5f), Is.GreaterThanOrEqualTo(40));
+                Assert.That(habitat.RouteClear(starts[0], outside, .24f), Is.False);
+            }
+            finally
+            {
+                Time.timeScale = originalTimeScale;
+                unload = SceneManager.UnloadSceneAsync(scene);
+            }
+            yield return unload;
+        }
+
+        [UnityTest]
+        public IEnumerator CompactReserveProfilesDeskAndOutdoorTraversal()
+        {
+            const string path = "Assets/Scenes/LastWatchPrototype.unity";
+            typeof(WorldAutoLoadController).GetField("freshScenePath", BindingFlags.Static | BindingFlags.NonPublic)
+                .SetValue(null, path);
+            yield return SceneManager.LoadSceneAsync(path, LoadSceneMode.Additive);
+            var scene = SceneManager.GetSceneByPath(path);
+            AsyncOperation unload = null;
+            try
+            {
+                var terrain = Object.FindAnyObjectByType<Terrain>();
+                Assert.That(terrain.terrainData.size.x, Is.EqualTo(2048));
+                VerifyRiverChannel(terrain);
+                var horizon = GameObject.Find("Distant landscape");
+                Assert.That(horizon.GetComponent<Collider>(), Is.Null);
+                Assert.That(horizon.GetComponent<MeshRenderer>().enabled, Is.True);
+                GameObject.Find("Start Shift-Button").GetComponent<Button>().onClick.Invoke();
+                var player = Object.FindAnyObjectByType<TowerPlayerController>();
+                yield return null;
+                Assert.That(player.CanUseDesk, Is.True);
+                Assert.That(GameObject.Find("Desk operations"), Is.Null, "The monitor must stay idle until approached and activated.");
+                Assert.That(player.TryUseDesk(), Is.True);
+                yield return null;
+                CompositionRootPlayModeTests.ClickDeskDisplay(false);
+                yield return null;
+                var panel = GameObject.Find("Desk operations");
+                Assert.That(GameObject.Find("Desk interaction prompt"), Is.Not.Null);
+                var screen = (RectTransform)panel.GetComponentInParent<Canvas>().transform;
+                var corners = new Vector3[4];
+                screen.GetWorldCorners(corners);
+                var camera = Object.FindAnyObjectByType<ObservationCameraController>().TargetCamera;
+                var lowerLeft = camera.WorldToViewportPoint(corners[0]);
+                var upperRight = camera.WorldToViewportPoint(corners[2]);
+                Assert.That(lowerLeft.x, Is.InRange(0f, .12f));
+                Assert.That(upperRight.x, Is.InRange(.88f, 1f));
+                Assert.That(upperRight.y - lowerLeft.y, Is.GreaterThan(.65f));
+                Assert.That(panel.GetComponentInParent<Canvas>().renderMode, Is.EqualTo(RenderMode.WorldSpace));
+                Assert.That(panel.transform.GetComponentInParent<Canvas>().transform.parent.name, Is.EqualTo("Watch-Terminal"));
+                var monitor = Object.FindAnyObjectByType<SurveillanceMonitor>();
+                Assert.That(monitor.ChannelCount, Is.EqualTo(10));
+                var previewLabel = GameObject.Find("Desk feeds").transform.Find("SOUTH POST/Channel strip/Channel").GetComponent<Text>();
+                Assert.That(previewLabel.text, Does.Contain("05").And.Contain("База егерей"));
+                var legacyCanvas = GameObject.Find("Observation-Canvas").GetComponent<Canvas>();
+                Assert.That(legacyCanvas.enabled, Is.False);
+                panel.transform.Find("Управление сеансом/Выбор монитора").GetComponent<Button>().onClick.Invoke();
+                yield return null;
+                CompositionRootPlayModeTests.ClickDeskDisplay(true);
+                Assert.That(monitor.IsOpen, Is.True);
+                var feed = GameObject.Find("CCTV-Image").GetComponent<RawImage>();
+                Assert.That(feed.GetComponentInParent<Canvas>().renderMode, Is.EqualTo(RenderMode.WorldSpace));
+                Assert.That((feed.texture.width, feed.texture.height), Is.EqualTo((1280, 720)));
+                Assert.That(GameObject.Find("CCTV-Caption").GetComponent<Text>().text, Does.Contain("КАМ 01 · Северные болота"));
+                GameObject.Find("Next Camera-Button").GetComponent<Button>().onClick.Invoke();
+                Assert.That(GameObject.Find("CCTV-Caption").GetComponent<Text>().text, Does.Contain("КАМ 02 · Южный лес"));
+                yield return Measure("desk CCTV");
+                monitor.Close();
+                player.BeginWalking();
+                Assert.That(player.IsWalking, Is.True);
+                var motor = player.GetComponent<CharacterController>();
+                motor.enabled = false;
+                var stair = GameObject.Find("Tower approach").transform.position;
+                var ground = stair + Vector3.right * 14f;
+                ground.y = terrain.SampleHeight(ground) + terrain.GetPosition().y + .12f;
+                player.transform.position = ground;
+                motor.enabled = true;
+                yield return Measure("outdoors");
+                var forest = terrain.GetComponent<ReserveForestRenderer>();
+                Assert.That(forest, Is.Not.Null);
+                if (SystemInfo.supportsInstancing)
+                {
+                    Assert.That(terrain.treeDistance, Is.Zero);
+                    Assert.That(terrain.drawTreesAndFoliage, Is.True);
+                    // Story 005 pass 1 added the Poly Haven understory (Understory_*) on top of the 7 original layers.
+                    var details = terrain.terrainData.detailPrototypes;
+                    Assert.That(details.Length, Is.GreaterThanOrEqualTo(7));
+                    Assert.That(details.Any(detail => detail.prototype &&
+                        detail.prototype.name.StartsWith("Understory_", StringComparison.Ordinal)), Is.True,
+                        "The forest understory details from story 005 are missing.");
+                    Assert.That(terrain.detailObjectDistance, Is.EqualTo(24));
+                    Assert.That(forest.SubmittedTriangles, Is.GreaterThan(0));
+                    Assert.That(forest.SubmittedBatches, Is.InRange(1, 450));
+                }
+
+                var prototypes = terrain.terrainData.treePrototypes;
+                Assert.That(prototypes.Select(prototype => prototype.prefab.name), Is.EquivalentTo(new[] {
+                    "Tree_DemoSpruce", "Rock_Boulder", "Tree_Pine", "Tree_Oak", "Tree_Birch", "Tree_OldGrowth", "Tree_ReserveSapling"
+                }));
+                var instances = terrain.terrainData.treeInstances;
+                var trees = instances.Where(tree => prototypes[tree.prototypeIndex].prefab.name != "Rock_Boulder" &&
+                    prototypes[tree.prototypeIndex].prefab.name != "Tree_ReserveSapling").ToArray();
+                Assert.That(trees.Length, Is.InRange(120000, 150000));
+                Assert.That(trees.Count(tree => tree.heightScale >= .85f && tree.heightScale <= 1.35f), Is.GreaterThan(6600));
+                int authoredSaplings = instances.Count(tree => prototypes[tree.prototypeIndex].prefab.name == "Tree_ReserveSapling");
+                Assert.That(authoredSaplings, Is.InRange(840000, 980000));
+                Assert.That((long)forest.AdditionalTreeCount * 7, Is.EqualTo((long)authoredSaplings * 24));
+                foreach (var prototype in prototypes)
+                {
+                    var lods = prototype.prefab.GetComponent<LODGroup>().GetLODs();
+                    Assert.That(lods, Has.Length.EqualTo(3), prototype.prefab.name);
+                    long Count(LOD lod) => lod.renderers.Select(r => r.GetComponent<MeshFilter>().sharedMesh)
+                        .Sum(mesh => Enumerable.Range(0, mesh.subMeshCount).Sum(i => (long)mesh.GetIndexCount(i) / 3));
+                    Assert.That(Count(lods[0]), Is.LessThanOrEqualTo(prototype.prefab.name == "Rock_Boulder" ? 800 : 2500), prototype.prefab.name);
+                    Assert.That(Count(lods[2]), Is.LessThanOrEqualTo(300), prototype.prefab.name);
+                }
+                Assert.That(trees.Select(tree => tree.prototypeIndex).Distinct().Count(), Is.EqualTo(5));
+                var origin = terrain.GetPosition();
+                foreach (var approach in new[] { "Tower approach", "South tower stairs" })
+                {
+                    var center = GameObject.Find(approach).transform.position;
+                    var belt = trees.Select(tree => origin + Vector3.Scale(tree.position, terrain.terrainData.size))
+                        .Where(point => new Vector2(point.x - center.x, point.z - center.z).sqrMagnitude < 38f * 38f).ToArray();
+                    Assert.That(belt.Length, Is.GreaterThan(200), approach);
+                    Assert.That(belt.All(point => new Vector2(point.x - center.x, point.z - center.z).magnitude >= 13.79f), Is.True,
+                        "Keep the tower access space clear.");
+                }
+                foreach (Transform camp in GameObject.Find("Campsites").transform)
+                foreach (var name in new[] { "Campfire", "PicnicTable", "Parking/Car" })
+                {
+                    var prop = camp.Find(name);
+                    var clearance = prop.position.y - (terrain.SampleHeight(prop.position) + origin.y);
+                    Assert.That(clearance, Is.InRange(-.01f, .08f), camp.name + "/" + name);
+                }
+                const int bins = 48;
+                var dense = trees.Select(tree => tree.position)
+                    .GroupBy(position => new Vector2Int(Mathf.FloorToInt(position.x * bins), Mathf.FloorToInt(position.z * bins)))
+                    .Where(tile => tile.Key.x > 8 && tile.Key.x < 38 && tile.Key.y > 8 && tile.Key.y < 39)
+                    .OrderByDescending(tile => tile.Count()).First();
+                Assert.That(dense.Count(), Is.GreaterThan(35));
+                var uv = (new Vector2(dense.Key.x, dense.Key.y) + Vector2.one * .5f) / bins;
+                ground = terrain.GetPosition() + new Vector3(uv.x * terrain.terrainData.size.x, 0, uv.y * terrain.terrainData.size.z);
+                ground.y = terrain.SampleHeight(ground) + terrain.GetPosition().y + .12f;
+                motor.enabled = false;
+                player.transform.position = ground;
+                motor.enabled = true;
+                yield return Measure("dense woodland");
+
+                if (SystemInfo.supportsInstancing)
+                {
+                    var eye = camera.transform;
+                    var forward = eye.rotation;
+                    var reverse = Quaternion.Euler(0f, 180f, 0f) * forward;
+                    player.enabled = false;
+                    yield return null;
+                    var forwardTrees = forest.VisibleHighDetailInstances;
+                    var forwardTriangles = forest.SubmittedTriangles;
+                    eye.rotation = reverse;
+                    yield return null;
+                    Assert.That(forest.VisibleHighDetailInstances, Is.GreaterThan(0),
+                        "The direction behind the player needs its high-detail trees on the first frame.");
+                    var reverseTriangles = forest.SubmittedTriangles;
+                    eye.rotation = forward;
+                    yield return null;
+                    Assert.That(forest.VisibleHighDetailInstances, Is.EqualTo(forwardTrees));
+                    Assert.That(forest.SubmittedTriangles, Is.EqualTo(forwardTriangles));
+                    eye.rotation = reverse;
+                    yield return null;
+                    Assert.That(forest.SubmittedTriangles, Is.EqualTo(reverseTriangles));
+                    Assert.That(forest.TestedForestCells, Is.LessThan(forest.ForestCellCount / 2));
+                    eye.rotation = forward;
+                    player.enabled = true;
+                }
+
+                var fire = GameObject.Find("American roadside corridor").transform.GetChild(0).position;
+                ground = fire + Vector3.back * 20f;
+                ground.y = terrain.SampleHeight(ground) + terrain.GetPosition().y + .12f;
+                motor.enabled = false;
+                player.transform.position = ground;
+                motor.enabled = true;
+                yield return Measure("central hub");
+            }
+            finally { unload = SceneManager.UnloadSceneAsync(scene); }
+            yield return unload;
+        }
+
+        private static void VerifyRiverChannel(Terrain terrain)
+        {
+            var water = GameObject.Find("River_North").GetComponent<MeshFilter>();
+            var mesh = water.sharedMesh;
+            var uv = mesh.uv;
+            var positions = mesh.vertices;
+            var rows = Enumerable.Range(0, positions.Length).GroupBy(i => uv[i].y).OrderBy(row => row.Key)
+                .Select(row =>
+                {
+                    var a = water.transform.TransformPoint(positions[row.First(i => uv[i].x < .5f)]);
+                    var b = water.transform.TransformPoint(positions[row.First(i => uv[i].x > .5f)]);
+                    return (Center: (a + b) * .5f, Width: Vector3.Distance(a, b));
+                }).ToArray();
+            Assert.That(rows.Length, Is.GreaterThan(300));
+            Assert.That(rows[0].Width, Is.LessThan(5f));
+            Assert.That(rows[60].Width, Is.InRange(10f, 12f));
+            for (int i = 1; i < rows.Length; i++)
+            {
+                var center = rows[i].Center;
+                var delta = rows[i - 1].Center - center;
+                var distance = Vector3.ProjectOnPlane(delta, Vector3.up).magnitude;
+                Assert.That(delta.y / distance, Is.InRange(-.0001f, .0221f));
+                if (i < 3 || center.x < terrain.GetPosition().x || center.x > terrain.GetPosition().x + terrain.terrainData.size.x) continue;
+                Assert.That(center.y - terrain.SampleHeight(center) - terrain.GetPosition().y,
+                    Is.GreaterThan(.15f), $"River section {i} must have water above its bed.");
+            }
+        }
+
+        private static IEnumerator Measure(string phase)
+        {
+            using var draw = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Draw Calls Count", 1);
+            using var triangles = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Triangles Count", 1);
+            using var cpu = ProfilerRecorder.StartNew(ProfilerCategory.Internal, "Main Thread", 1);
+            for (var i = 0; i < 40; i++) yield return null;
+            var lengths = new float[90];
+            var draws = new long[90];
+            var threads = new long[90];
+            var counts = new long[90];
+            var start = Time.realtimeSinceStartupAsDouble;
+            for (var i = 0; i < lengths.Length; i++)
+            {
+                yield return null;
+                var now = Time.realtimeSinceStartupAsDouble;
+                lengths[i] = (float)((now - start) * 1000.0);
+                start = now;
+                if (draw.Valid) draws[i] = draw.LastValue;
+                if (triangles.Valid) counts[i] = triangles.LastValue;
+                if (cpu.Valid) threads[i] = cpu.LastValue;
+            }
+            Array.Sort(lengths);
+            Array.Sort(draws);
+            Array.Sort(threads);
+            Array.Sort(counts);
+            Debug.Log($"RESERVE PROFILE {phase} {Screen.width}x{Screen.height} Metal={SystemInfo.graphicsDeviceType}: " +
+                $"frame median {lengths[44]:F1}ms, p95 {lengths[85]:F1}ms; draw calls median {draws[44]}, " +
+                $"triangles median {counts[44]}, main thread median {threads[44] / 1_000_000d:F1}ms");
+        }
+    }
+}

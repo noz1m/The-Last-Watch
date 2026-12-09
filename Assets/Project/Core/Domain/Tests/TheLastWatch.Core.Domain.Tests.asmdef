@@ -1,0 +1,24 @@
+{
+    "name": "TheLastWatch.Core.Domain.Tests",
+    "rootNamespace": "TheLastWatch.Core.Domain.Tests",
+    "references": [
+        "TheLastWatch.Core.Domain",
+        "TheLastWatch.Core.Application",
+        "TheLastWatch.Core.Infrastructure"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "optionalUnityReferences": [
+        "TestAssemblies"
+    ]
+}

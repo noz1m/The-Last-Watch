@@ -1,0 +1,75 @@
+# CCGS project configuration — single source of truth for project settings.
+# See .claude/docs/effects-map.md for full schema.
+
+schema_version: 1
+
+framework:
+  version: 1.3.0
+  last_upgraded: 2026-11-09
+
+# NOTE: this template ships with no `modes:` block, and the six knobs below must
+# never be added to one.
+#
+# `/start` DOES add `modes.rigor` and `modes.automation` here — that is its job,
+# and a `modes:` block containing those two is the expected state of a configured
+# project, not a mistake.
+#
+# What must stay absent is the six knobs `modes.rigor` FRONTS:
+# `modes.review_mode`, `modes.workflow`, `docs.density`, `qa.level`,
+# `modes.story_granularity` and `team.size`. Seeding any of them in this file
+# pins that value and shadows the rigor expansion, so the rigor `/start` infers
+# and saves would stop changing anything. `/start` states the same rule for the
+# settings it writes.
+#
+# Per-developer preferences belong in `project.local.yaml` (gitignored), not
+# here. `/project-settings --local <key>=<value>` writes there; `/project-settings <key>=<value>`
+# edits this file. See `.claude/docs/config-resolution.md` for the full
+# precedence order.
+
+modes:
+  rigor: minimal
+
+engine:
+  name: Unity
+  version: 6000.6.9f1
+  language: C#
+  rendering: URP
+  physics: PhysX
+
+specialists:
+  code: unity-specialist
+  shader: unity-shader-specialist
+  ui: unity-ui-specialist
+  additional: [unity-dots-specialist, unity-addressables-specialist]
+
+naming:
+  classes: PascalCase
+  variables: camelCase
+  constants: SCREAMING_SNAKE   # UNVERIFIED — not sourceable from
+                               # docs/engine-reference/unity/; confirm before relying on it
+  signals: PascalCase          # events as On<Event>
+  files: PascalCase
+  scenes: PascalCase
+
+platform:
+  targets: [PC]
+  primary_input: "Keyboard/Mouse"   # from design/game-brief.md, marked (guessed) there
+  gamepad_support: "Partial"
+  touch_support: "None"
+
+performance:
+  target_framerate: 60
+  frame_budget_ms: 16.67
+  draw_call_limit: null        # not set: no sourced value; measure in story 005
+  memory_ceiling_mb: null      # not set: no sourced value; measure in story 005
+
+testing:
+  framework: nunit
+
+# TODO: commands.build is not set. Target chosen: macOS, but the macOS player-build
+# flag for -build<PLATFORM>Player is not sourced from docs/engine-reference/unity/.
+# Confirm it against Unity's command-line documentation, then add it via
+# /project-settings. commands.run needs a built player, so it waits for build.
+commands:
+  test: '"/Applications/Unity/Hub/Editor/6000.6.9f1/Unity.app/Contents/MacOS/Unity" -batchmode -runTests -projectPath . -testPlatform EditMode -testResults test-results/editmode.xml'
+  smoke: '"/Applications/Unity/Hub/Editor/6000.6.9f1/Unity.app/Contents/MacOS/Unity" -batchmode -quit -projectPath . -logFile -'

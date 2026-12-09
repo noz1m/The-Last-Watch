@@ -1,0 +1,35 @@
+using UnityEngine;
+
+namespace TheLastWatch.Networking.Bootstrap
+{
+    [RequireComponent(typeof(BoxCollider))]
+    [DisallowMultipleComponent]
+    public sealed class TowerInteractionZone : MonoBehaviour
+    {
+        internal enum DeviceType
+        {
+            Floodlights,
+            Radio,
+            Receiver,
+            Binoculars,
+            RadioPanel
+        }
+
+        [SerializeField] private DeviceType device;
+        [SerializeField, Range(0, TowerSpotlights.Count - 1)] private int spotlightIndex;
+        private BoxCollider trigger;
+
+        internal DeviceType Device => device;
+        internal int SpotlightIndex => spotlightIndex;
+        internal Vector3 Center => transform.TransformPoint(trigger.center);
+
+        private void Awake() => trigger = GetComponent<BoxCollider>();
+
+        private void Reset() => GetComponent<BoxCollider>().isTrigger = true;
+
+        // Sample the player's body center so teleports and disabled controllers need no trigger callbacks.
+        internal bool Contains(Vector3 point) =>
+            isActiveAndEnabled && trigger.enabled && trigger.isTrigger &&
+            (trigger.ClosestPoint(point) - point).sqrMagnitude < .000001f;
+    }
+}

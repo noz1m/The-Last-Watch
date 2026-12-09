@@ -1,0 +1,1167 @@
+using System.Linq;
+using System.Collections;
+using System.Reflection;
+using NUnit.Framework;
+using TheLastWatch.Core.Application;
+using TheLastWatch.Core.Domain;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
+using UnityEngine.InputSystem.UI;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
+using UnityEngine.UI;
+
+namespace TheLastWatch.Networking.Bootstrap.Tests
+{
+    public sealed class CompositionRootPlayModeTests
+    {
+        internal static void ClickDeskDisplay(bool secondary)
+        {
+            var canvasName = secondary ? "Desk surveillance controls" : "Desk operations screen";
+            var canvas = GameObject.Find(canvasName).GetComponent<Canvas>();
+            var screen = (RectTransform)canvas.transform;
+            var pointer = RectTransformUtility.WorldToScreenPoint(canvas.worldCamera, screen.TransformPoint(screen.rect.center));
+            var console = Object.FindAnyObjectByType<OperationsConsole>();
+            var focus = typeof(OperationsConsole).GetMethod("TryFocusDeskDisplay", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.That(focus.Invoke(console, new object[] { new Vector2(-20, -20) }), Is.False);
+            Assert.That(focus.Invoke(console, new object[] { pointer }), Is.True);
+        }
+
+        [UnityTest]
+        public IEnumerator ReserveBlendsAmbientLayersAndTogglesFogWithM()
+        {
+            const string path = "Assets/Scenes/LastWatchPrototype.unity";
+            typeof(WorldAutoLoadController).GetField("freshScenePath", BindingFlags.Static | BindingFlags.NonPublic)
+                .SetValue(null, path);
+            yield return SceneManager.LoadSceneAsync(path, LoadSceneMode.Additive);
+            var scene = SceneManager.GetSceneByPath(path);
+            var previous = SceneManager.GetActiveScene();
+            SceneManager.SetActiveScene(scene);
+            var settings = InputSystem.settings;
+            var backgroundBehavior = settings.backgroundBehavior;
+            var updateMode = settings.updateMode;
+            settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+            settings.updateMode = InputSettings.UpdateMode.ProcessEventsManually;
+#if UNITY_EDITOR
+            var editorInputBehavior = settings.editorInputBehaviorInPlayMode;
+            settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+#endif
+            var keyboard = InputSystem.AddDevice<Keyboard>();
+            keyboard.MakeCurrent();
+            AsyncOperation unload;
+            try
+            {
+                yield return null;
+                var weather = Object.FindAnyObjectByType<ReserveWeather>();
+                var lighting = Object.FindAnyObjectByType<ReserveDayNight>();
+                var ambience = weather.GetComponent<ReserveAmbience>();
+                var fog = weather.GetComponent<ReserveFog>();
+                var camera = Object.FindAnyObjectByType<ObservationCameraController>().TargetCamera;
+                var clearDistance = camera.farClipPlane;
+                typeof(ReserveFog).GetField("transitionSeconds", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .SetValue(fog, .6f);
+                typeof(ReserveAmbience).GetField("fadeSeconds", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .SetValue(ambience, .6f);
+
+                GameObject.Find("БЫСТРАЯ ИГРА").GetComponent<Button>().onClick.Invoke();
+                Assert.That(Object.FindAnyObjectByType<GameCompositionRoot>().Session.State, Is.EqualTo(GameSessionState.Running));
+                lighting.SetNight(false);
+                var birds = ambience.transform.Find("Daytime birds").GetComponent<AudioSource>();
+                var insects = ambience.transform.Find("Night insects").GetComponent<AudioSource>();
+                var rain = ambience.transform.Find("Rain on leaves").GetComponent<AudioSource>();
+                Assert.That(birds.clip.channels, Is.EqualTo(2));
+                Assert.That(insects.clip, Is.Not.Null);
+                Assert.That(rain.clip, Is.Not.Null);
+                Assert.That(ambience.transform.Find("Wildlife voice 1").GetComponent<AudioSource>().spatialBlend,
+                    Is.EqualTo(1f));
+                yield return new WaitForSecondsRealtime(1.5f);
+                Assert.That(birds.volume, Is.GreaterThan(.06f));
+                Assert.That(insects.volume, Is.LessThan(.01f));
+
+                weather.SetRaining(true);
+                Assert.That(birds.volume, Is.GreaterThan(.06f), "Rain must fade the birds.");
+                yield return new WaitForSecondsRealtime(1.5f);
+                Assert.That(birds.volume, Is.LessThan(.02f));
+                Assert.That(rain.volume, Is.GreaterThan(.08f));
+                weather.SetRaining(false);
+                lighting.SetNight(true);
+                yield return new WaitForSecondsRealtime(1.5f);
+                Assert.That(rain.volume, Is.LessThan(.01f));
+                Assert.That(insects.volume, Is.GreaterThan(.08f));
+
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.M));
+                InputSystem.Update();
+                Assert.That(keyboard.mKey.isPressed, Is.True, "M must reach the simulated keyboard.");
+                Assert.That(fog.IsFogRequested, Is.True);
+                Assert.That(fog.Strength, Is.LessThan(1f));
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                InputSystem.Update();
+                yield return new WaitForSecondsRealtime(.9f);
+                Assert.That(fog.Strength, Is.EqualTo(1f));
+                Assert.That(camera.farClipPlane, Is.LessThan(clearDistance));
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.M));
+                InputSystem.Update();
+                yield return new WaitForSecondsRealtime(.9f);
+                Assert.That(fog.IsFogRequested, Is.False);
+                Assert.That(fog.Strength, Is.Zero);
+                Assert.That(camera.farClipPlane, Is.EqualTo(clearDistance));
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(keyboard);
+                settings.backgroundBehavior = backgroundBehavior;
+                settings.updateMode = updateMode;
+#if UNITY_EDITOR
+                settings.editorInputBehaviorInPlayMode = editorInputBehavior;
+#endif
+                SceneManager.SetActiveScene(previous);
+                unload = SceneManager.UnloadSceneAsync(scene);
+            }
+            yield return unload;
+        }
+
+        [UnityTest]
+        public IEnumerator OperationsMenuStartsShiftAndExposesRoleAndCameraControls()
+        {
+            const string path = "Assets/Scenes/LastWatchPrototype.unity";
+            typeof(WorldAutoLoadController).GetField("freshScenePath", BindingFlags.Static | BindingFlags.NonPublic)
+                .SetValue(null, path);
+            yield return SceneManager.LoadSceneAsync(path, LoadSceneMode.Additive);
+            var scene = SceneManager.GetSceneByPath(path);
+            var previous = SceneManager.GetActiveScene();
+            SceneManager.SetActiveScene(scene);
+            AsyncOperation unload = null;
+            try
+            {
+                yield return null;
+                GameObject.Find("БЫСТРАЯ ИГРА").GetComponent<Button>().onClick.Invoke();
+                Assert.That(Object.FindAnyObjectByType<GameCompositionRoot>().Session.State, Is.EqualTo(GameSessionState.Running));
+                Assert.That(GameObject.Find("Главное меню"), Is.Null);
+                Assert.That(GameObject.Find("Инструменты А"), Is.Null);
+                Assert.That(Object.FindAnyObjectByType<TowerPlayerController>().TryUseDesk(), Is.True);
+                yield return null;
+                Assert.That(GameObject.Find("Выбор монитора"), Is.Null);
+                var camera = Object.FindAnyObjectByType<ObservationCameraController>().TargetCamera;
+                var pairEye = camera.transform.position;
+                ClickDeskDisplay(false);
+                yield return null;
+                Assert.That(Vector3.Distance(pairEye, camera.transform.position), Is.GreaterThan(.5f));
+                Assert.That(GameObject.Find("Инструменты А"), Is.Not.Null);
+                Assert.That(GameObject.Find("Камеры"), Is.Null);
+                Assert.That(GameObject.Find("Бинокль"), Is.Null);
+                var lighting = Object.FindAnyObjectByType<ReserveDayNight>();
+                var initial = lighting.IsNight;
+                GameObject.Find("День / Ночь").GetComponent<Button>().onClick.Invoke();
+                Assert.That(lighting.IsNight, Is.Not.EqualTo(initial));
+                GameObject.Find("Другая башня").GetComponent<Button>().onClick.Invoke();
+                yield return null;
+                ClickDeskDisplay(false);
+                yield return new WaitForSecondsRealtime(.25f);
+                Assert.That(GameObject.Find("Инструменты В"), Is.Not.Null);
+                Assert.That(GameObject.Find("Инструменты А"), Is.Null);
+                GameObject.Find("Мониторинг").GetComponent<Button>().onClick.Invoke();
+                var deskScreen = GameObject.Find("Coordinator security monitor");
+                Assert.That(deskScreen.GetComponent<Canvas>().renderMode, Is.EqualTo(RenderMode.WorldSpace));
+                var deskDashboard = deskScreen.transform.Find("Панель безопасности · монитор");
+                Assert.That(deskDashboard.gameObject.activeInHierarchy, Is.True);
+                Assert.That(deskScreen.GetComponent<GraphicRaycaster>().enabled, Is.True);
+                Assert.That(GameObject.Find("Панель безопасности"), Is.Null);
+                var chart = deskDashboard.Find("Рабочая область/Тактическая карта/Область карты/Карта заповедника")
+                    .GetComponent<RawImage>();
+                Assert.That(chart.texture, Is.Not.Null);
+                var originalWidth = chart.rectTransform.sizeDelta.x;
+                deskDashboard.Find("Рабочая область/Тактическая карта/Масштаб/+").GetComponent<Button>().onClick.Invoke();
+                Assert.That(chart.rectTransform.sizeDelta.x, Is.GreaterThan(originalWidth));
+                deskDashboard.Find("Рабочая область/Навигация/!   SOS").GetComponent<Button>().onClick.Invoke();
+                deskDashboard.Find("Рабочая область/Заголовок/Диспетчер").GetComponent<Button>().onClick.Invoke();
+                var gate = GameObject.Find("Reserve North Gate").transform.Find("Gate arm");
+                GameObject.Find("Ворота Север").GetComponent<Button>().onClick.Invoke();
+                yield return new WaitForSecondsRealtime(.3f);
+                Assert.That(Quaternion.Angle(gate.localRotation, Quaternion.identity), Is.GreaterThan(1f));
+                GameObject.Find("Меню").GetComponent<Button>().onClick.Invoke();
+                yield return new WaitForSecondsRealtime(.05f);
+                Assert.That(GameObject.Find("Меню паузы"), Is.Not.Null);
+                GameObject.Find("ПРОДОЛЖИТЬ").GetComponent<Button>().onClick.Invoke();
+                Assert.That(GameObject.Find("Меню паузы"), Is.Null);
+            }
+            finally
+            {
+                SceneManager.SetActiveScene(previous);
+                unload = SceneManager.UnloadSceneAsync(scene);
+            }
+            yield return unload;
+        }
+
+        [UnityTest]
+        public IEnumerator MainRoadConnectsAllThreeRoadsideComplexes()
+        {
+            const string path = "Assets/Scenes/LastWatchPrototype.unity";
+            typeof(WorldAutoLoadController).GetField("freshScenePath", BindingFlags.Static | BindingFlags.NonPublic)
+                .SetValue(null, path);
+            yield return SceneManager.LoadSceneAsync(path, LoadSceneMode.Additive);
+            var scene = SceneManager.GetSceneByPath(path);
+            AsyncOperation unload = null;
+            try
+            {
+                var corridor = GameObject.Find("American roadside corridor").transform;
+                var depot = corridor.GetChild(0);
+                var fuel = corridor.GetChild(1);
+                var motel = corridor.GetChild(2);
+                Assert.That(depot.position.x, Is.LessThan(fuel.position.x));
+                Assert.That(fuel.position.x, Is.LessThan(motel.position.x));
+                Assert.That(depot.Find("Emergency access").GetComponent<MeshRenderer>(), Is.Not.Null);
+                Assert.That(depot.Find("Emergency apparatus hall with three bays/Rooftop helipad/Helicopter"), Is.Not.Null);
+                Assert.That(depot.Find("Emergency apparatus hall with three bays/Rooftop helipad/Folded Bambi Bucket"), Is.Not.Null);
+                Assert.That(fuel.Find("Fuel entry").position.x,
+                    Is.LessThan(fuel.Find("Fuel exit").position.x));
+                var balcony = motel.Find("Three motel wings/Continuous U-shaped second-floor balcony");
+                Assert.That(balcony.Find("Rear balcony slab").GetComponent<Collider>(), Is.Not.Null);
+                var stairs = 0;
+                foreach (Transform child in balcony)
+                    if (child.name == "Exterior staircase to courtyard") stairs++;
+                Assert.That(stairs, Is.EqualTo(2));
+                Assert.That(GameObject.Find("Room 101 courtyard entrance"), Is.Not.Null);
+                Assert.That(GameObject.Find("Room 201 courtyard entrance"), Is.Not.Null);
+            }
+            finally { unload = SceneManager.UnloadSceneAsync(scene); }
+            yield return unload;
+        }
+
+        [UnityTest]
+        public IEnumerator ObserverHasTenChannelsAndSouthHasTracking()
+        {
+            const string path = "Assets/Scenes/LastWatchPrototype.unity";
+            typeof(WorldAutoLoadController).GetField("freshScenePath", BindingFlags.Static | BindingFlags.NonPublic)
+                .SetValue(null, path);
+            yield return SceneManager.LoadSceneAsync(path, LoadSceneMode.Additive);
+            var scene = SceneManager.GetSceneByPath(path);
+            AsyncOperation unload = null;
+            try
+            {
+                var monitor = Object.FindAnyObjectByType<SurveillanceMonitor>();
+                var stations = Object.FindAnyObjectByType<DispatcherStations>();
+                GameObject.Find("Start Shift-Button").GetComponent<Button>().onClick.Invoke();
+                yield return null;
+                var player = Object.FindAnyObjectByType<TowerPlayerController>();
+                Assert.That(GameObject.Find("Walking actions"), Is.Null);
+                Assert.That(player.TryUseDesk(), Is.True);
+                yield return null;
+                player.BeginWalking();
+                yield return null;
+                var actions = GameObject.Find("Walking actions").transform;
+                var perspective = player.IsThirdPerson;
+                actions.Find("V · Сменить вид").GetComponent<Button>().onClick.Invoke();
+                Assert.That(player.IsThirdPerson, Is.Not.EqualTo(perspective));
+                actions.Find("V · Сменить вид").GetComponent<Button>().onClick.Invoke();
+                actions.Find("U · Фонарь").GetComponent<Button>().onClick.Invoke();
+                yield return null; // The walking update activates the flashlight model after the click.
+                Assert.That(GameObject.Find("Personal flashlight"), Is.Not.Null);
+                Assert.That(player.TryUseDesk(), Is.True);
+                yield return null;
+                Assert.That(GameObject.Find("Walking actions"), Is.Null);
+                Assert.That(GameObject.Find("Personal flashlight"), Is.Null);
+                ClickDeskDisplay(true);
+                yield return null;
+                Assert.That(GameObject.Find("Камера 1 · 180°"), Is.Null);
+                Assert.That(monitor.IsOpen, Is.True);
+                Assert.That(GameObject.Find("Разделы видеонаблюдения"), Is.Null);
+                Assert.That(GameObject.Find("Recorder header"), Is.Null);
+                var recorder = GameObject.Find("CCTV-Panel").transform;
+                Assert.That(recorder.Find("Camera strip 5"), Is.Not.Null);
+                var thumbnailSize = ((RectTransform)recorder.Find("Camera strip 1")).rect.size;
+                Assert.That(thumbnailSize, Is.EqualTo(new Vector2(240, 135)));
+                for (var slot = 1; slot <= 5; slot++)
+                    Assert.That(((RectTransform)recorder.Find($"Camera strip {slot}")).rect.size, Is.EqualTo(thumbnailSize));
+                for (var slot = 1; slot <= 3; slot++)
+                    Assert.That(((RectTransform)recorder.Find($"Feed preview {slot}")).rect.size, Is.EqualTo(thumbnailSize));
+                var shortcut = recorder.Find("Camera strip 1").GetComponent<Button>();
+                var previousChannel = monitor.ActiveChannel;
+                shortcut.onClick.Invoke();
+                Assert.That(monitor.ActiveChannel, Is.Not.EqualTo(previousChannel));
+                var panorama = GameObject.Find("Close CCTV-Button").GetComponent<Button>();
+                panorama.onClick.Invoke();
+                yield return null;
+                GameObject.Find("Камера 2 · 180°").GetComponent<Button>().onClick.Invoke();
+                var panoramaStatus = GameObject.Find("Tower panorama").transform.Find("Panorama status").GetComponent<Text>();
+                Assert.That(panoramaStatus.text, Does.Contain("КАМЕРА 2"));
+                GameObject.Find("Камеры заповедника").GetComponent<Button>().onClick.Invoke();
+                var posts = GameObject.Find("Reserve security cameras").transform;
+                var feed = GameObject.Find("Reserve-CCTV-Camera").GetComponent<Camera>();
+                Assert.That(monitor.ChannelCount, Is.EqualTo(10));
+                Assert.That(Object.FindAnyObjectByType<GameCompositionRoot>().Sectors.Sectors, Has.Count.EqualTo(9));
+                Assert.That(posts.childCount, Is.EqualTo(12));
+                foreach (Transform post in posts)
+                {
+                    Assert.That(post.Find("Camera pole").GetComponent<MeshRenderer>(), Is.Not.Null);
+                    Assert.That(post.Find("Camera head/Camera body").GetComponent<MeshRenderer>(), Is.Not.Null);
+                }
+                var tracking = posts.GetComponent<TowerTrackingNetwork>();
+                Assert.That(tracking, Is.Not.Null);
+                Assert.That(tracking.TryGetSensor("south-tower-ne", out var sensor), Is.True);
+                Assert.That(tracking.TryGetSensor("north-tower-sw", out _), Is.True);
+                Assert.That(tracking.CanRead, Is.False);
+                Assert.That(stations.ActiveTower, Is.EqualTo(TowerId.North));
+                Assert.That(monitor.HasCameraAccess, Is.True);
+                var next = GameObject.Find("Next Camera-Button").GetComponent<Button>();
+                var caption = GameObject.Find("CCTV-Caption").GetComponent<Text>();
+                var labels = new System.Collections.Generic.HashSet<string>();
+                for (var channel = 0; channel < 10; channel++)
+                {
+                    Assert.That(labels.Add(caption.text), Is.True);
+                    next.onClick.Invoke();
+                }
+                Assert.That(labels, Has.Count.EqualTo(10));
+                Assert.That(GameObject.Find("Tower Cameras-Button"), Is.Null);
+                Assert.That(stations.TrySwitch(TowerId.South), Is.True);
+                Assert.That(monitor.HasCameraAccess, Is.False);
+                Assert.That(monitor.IsOpen, Is.False);
+                yield return new WaitForSecondsRealtime(.25f);
+                Assert.That(panorama.gameObject.activeInHierarchy, Is.False);
+                panorama.onClick.Invoke();
+                Assert.That(monitor.IsOpen, Is.False);
+                Assert.That(feed.targetTexture, Is.Null);
+                ClickDeskDisplay(true);
+                yield return null;
+                Assert.That(GameObject.Find("Камера 1 · 180°"), Is.Null);
+                // Story 003: tower B has no cameras — the «Камеры башни» button is gone there.
+                Assert.That(GameObject.Find("Камеры башни"), Is.Null);
+                Assert.That(GameObject.Find("Камеры заповедника"), Is.Null);
+                Assert.That(GameObject.Find("Tower panorama"), Is.Null);
+                Assert.That(GameObject.Find("Камера 1 · 180°"), Is.Null);
+                yield return null;
+                Assert.That(feed.targetTexture, Is.Null);
+                Assert.That(GameObject.Find("Camera power-Button"), Is.Null);
+                var probe = new GameObject("Tracking test target");
+                SceneManager.MoveGameObjectToScene(probe, scene);
+                probe.transform.position = sensor.Position + Vector3.up;
+                Assert.That(tracking.RegisterTarget("test-probe", probe.transform), Is.True);
+                var buffer = new System.Collections.Generic.List<TowerTrackingNetwork.Contact>();
+                var entries = 0;
+                var exits = 0;
+                tracking.ContactChanged += contact =>
+                {
+                    if (contact.SensorId != sensor.Id || contact.TargetId != "test-probe") return;
+                    if (contact.Phase == TowerTrackingNetwork.ContactPhase.Entered) entries++;
+                    if (contact.Phase == TowerTrackingNetwork.ContactPhase.Exited) exits++;
+                };
+                yield return new WaitForSecondsRealtime(.25f);
+                tracking.CopyContacts(buffer, sensor.Id);
+                Assert.That(buffer.Exists(contact => contact.TargetId == "test-probe"), Is.True);
+                Assert.That(entries, Is.EqualTo(1));
+                Assert.That(tracking.UnregisterTarget("test-probe"), Is.True);
+                yield return new WaitForSecondsRealtime(.25f);
+                Assert.That(exits, Is.EqualTo(1));
+                Assert.That(stations.TrySwitch(TowerId.North), Is.True);
+                Assert.That(tracking.CopyContacts(buffer), Is.Zero);
+
+            }
+            finally { unload = SceneManager.UnloadSceneAsync(scene); }
+            yield return unload;
+        }
+
+        [UnityTest]
+        public IEnumerator OpposingTowerWindowsAndIndependentWeatherAndDayNight()
+        {
+            const string path = "Assets/Scenes/LastWatchPrototype.unity";
+            typeof(WorldAutoLoadController).GetField("freshScenePath", BindingFlags.Static | BindingFlags.NonPublic)
+                .SetValue(null, path);
+            yield return SceneManager.LoadSceneAsync(path, LoadSceneMode.Additive);
+            var scene = SceneManager.GetSceneByPath(path);
+            var previousScene = SceneManager.GetActiveScene();
+            SceneManager.SetActiveScene(scene);
+            var settings = InputSystem.settings;
+            var backgroundBehavior = settings.backgroundBehavior;
+#if UNITY_EDITOR
+            var editorInputBehavior = settings.editorInputBehaviorInPlayMode;
+            settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+#endif
+            settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+            var keyboard = InputSystem.AddDevice<Keyboard>();
+            AsyncOperation unload = null;
+            try
+            {
+                var north = GameObject.Find("Prototype-Tower-Room").transform;
+                var south = GameObject.Find("South watchtower").transform;
+                var direction = north.position - south.position;
+                direction.y = 0;
+                Assert.That(Vector3.Dot(direction.normalized, south.forward), Is.GreaterThan(.999f));
+                Assert.That(Vector3.Dot(-direction.normalized, -north.forward), Is.GreaterThan(.999f));
+
+                var northPanes = north.Find("Wet window glass").GetComponentsInChildren<MeshRenderer>();
+                var southPanes = south.Find("Wet window glass").GetComponentsInChildren<MeshRenderer>();
+                Assert.That(northPanes, Has.Length.EqualTo(4));
+                Assert.That(southPanes, Has.Length.EqualTo(4));
+                var weather = Object.FindAnyObjectByType<ReserveWeather>();
+                var rain = weather.GetComponent<MeshRenderer>();
+
+                void CheckWeather(bool expected)
+                {
+                    Assert.That(weather.IsRaining, Is.EqualTo(expected));
+                    Assert.That(rain.enabled, Is.EqualTo(expected));
+                    foreach (var pane in northPanes) CheckPane(pane, expected);
+                    foreach (var pane in southPanes) CheckPane(pane, expected);
+                }
+
+                CheckWeather(false);
+                var lighting = Object.FindAnyObjectByType<ReserveDayNight>();
+                var station = Object.FindAnyObjectByType<DispatcherStations>();
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.O, Key.P, Key.L));
+                yield return null;
+                yield return null;
+                CheckWeather(false);
+                Assert.That(lighting.IsNight, Is.False);
+                Assert.That(station.ActiveTower, Is.EqualTo(TowerId.North));
+
+                GameObject.Find("Start Shift-Button").GetComponent<Button>().onClick.Invoke();
+                yield return null;
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.U));
+                yield return null;
+                yield return null;
+                var personalLight = Object.FindAnyObjectByType<ObservationCameraController>().TargetCamera.transform
+                    .Find("Personal flashlight").gameObject;
+                Assert.That(personalLight.activeSelf, Is.True);
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                Assert.That(Object.FindAnyObjectByType<TowerPlayerController>().TryUseDesk(), Is.True);
+                yield return null;
+                ClickDeskDisplay(false);
+                yield return null;
+                var chair = north.Find("Dispatch furnishings/Dispatch chair");
+                Assert.That(chair.GetComponentInChildren<Animator>().GetBool("Seated"), Is.True);
+                var flashlight = Object.FindAnyObjectByType<ObservationCameraController>().TargetCamera.transform
+                    .Find("Personal flashlight").gameObject;
+                var spotlights = north.Find("Tower corner floodlights");
+                var southFixtures = south.Find("Tower corner floodlights");
+                var cameras = GameObject.Find("Reserve security cameras");
+                Assert.That(spotlights.childCount, Is.EqualTo(4));
+                Assert.That(southFixtures.childCount, Is.EqualTo(4));
+                Assert.That(cameras.GetComponentsInChildren<Light>().Any(light => light.name == "Sector spotlight"), Is.False);
+                var lights = spotlights.GetComponentsInChildren<Light>();
+                var southLights = southFixtures.GetComponentsInChildren<Light>();
+                // Story 003: tower A hides the header button and opens spotlights from its left menu.
+                Assert.That(GameObject.Find("Прожекторы   [K]"), Is.Null);
+                GameObject.Find("Прожектора").GetComponent<Button>().onClick.Invoke();
+                GameObject.Find("Северо-запад").GetComponent<Button>().onClick.Invoke();
+                Assert.That(lights.Select(light => light.enabled), Is.EqualTo(new[] { true, false, false, false }));
+                GameObject.Find("Юго-восток").GetComponent<Button>().onClick.Invoke();
+                Assert.That(lights.Select(light => light.enabled), Is.EqualTo(new[] { true, false, true, false }));
+                Assert.That(southLights.Any(light => light.enabled), Is.False);
+                Assert.That(flashlight.activeSelf, Is.False);
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.K));
+                yield return null;
+                yield return null;
+                Assert.That(lights.Any(light => light.enabled), Is.False);
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                yield return null;
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.K));
+                yield return null;
+                yield return null;
+                Assert.That(lights.All(light => light.enabled), Is.True);
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                var rainButton = GameObject.Find("Дождь").GetComponent<Button>();
+                var dayButton = GameObject.Find("День / Ночь").GetComponent<Button>();
+                rainButton.onClick.Invoke();
+                CheckWeather(true);
+                Assert.That(lighting.IsNight, Is.True, "A new shift starts at night.");
+                dayButton.onClick.Invoke();
+                var key = lighting.GetComponent<Light>();
+                var daySky = RenderSettings.skybox;
+                var dayIntensity = key.intensity;
+                var shaft = GameObject.Find("CentralHub sunlight").GetComponent<MeshRenderer>();
+                var lake = GameObject.Find("Lake_ForestLake").GetComponent<MeshRenderer>();
+                var dayWater = lake.sharedMaterial;
+                var northLake = GameObject.Find("Lake_NorthLake").GetComponent<MeshRenderer>();
+                var northDayWater = northLake.sharedMaterial;
+                Assert.That(lighting.IsNight, Is.False);
+                dayButton.onClick.Invoke();
+                Assert.That(lighting.IsNight, Is.True);
+                Assert.That(RenderSettings.skybox, Is.Not.SameAs(daySky));
+                Assert.That(key.intensity, Is.EqualTo(.32f));
+                Assert.That(shaft.enabled, Is.False);
+                Assert.That(lake.sharedMaterial, Is.Not.SameAs(dayWater));
+                Assert.That(northLake.sharedMaterial, Is.Not.SameAs(northDayWater));
+                Assert.That(northLake.sharedMaterial, Is.Not.SameAs(lake.sharedMaterial));
+                Assert.That(northLake.sharedMaterial.GetFloat("_GlintStrength"), Is.LessThan(.03f));
+                CheckWeather(true);
+                rainButton.onClick.Invoke();
+                CheckWeather(false);
+                Assert.That(lighting.IsNight, Is.True);
+                dayButton.onClick.Invoke();
+                Assert.That(lighting.IsNight, Is.False);
+                Assert.That(RenderSettings.skybox, Is.SameAs(daySky));
+                Assert.That(key.intensity, Is.EqualTo(dayIntensity));
+                Assert.That(shaft.enabled, Is.True);
+                Assert.That(lake.sharedMaterial, Is.SameAs(dayWater));
+                Assert.That(northLake.sharedMaterial, Is.SameAs(northDayWater));
+                CheckWeather(false);
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(keyboard);
+                settings.backgroundBehavior = backgroundBehavior;
+#if UNITY_EDITOR
+                settings.editorInputBehaviorInPlayMode = editorInputBehavior;
+#endif
+                SceneManager.SetActiveScene(previousScene);
+                unload = SceneManager.UnloadSceneAsync(scene);
+            }
+            yield return unload;
+        }
+
+        [UnityTest]
+        public IEnumerator WalkingInteractionsRequireProximityAndPauseBlocksInput()
+        {
+            const string path = "Assets/Scenes/LastWatchPrototype.unity";
+            typeof(WorldAutoLoadController).GetField("freshScenePath", BindingFlags.Static | BindingFlags.NonPublic)
+                .SetValue(null, path);
+            yield return SceneManager.LoadSceneAsync(path, LoadSceneMode.Additive);
+            var scene = SceneManager.GetSceneByPath(path);
+            var previousScene = SceneManager.GetActiveScene();
+            SceneManager.SetActiveScene(scene);
+            var settings = InputSystem.settings;
+            var backgroundBehavior = settings.backgroundBehavior;
+            settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+#if UNITY_EDITOR
+            var editorInputBehavior = settings.editorInputBehaviorInPlayMode;
+            settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+#endif
+            var keyboard = InputSystem.AddDevice<Keyboard>();
+            AsyncOperation unload;
+            try
+            {
+                yield return null;
+                GameObject.Find("Start Shift-Button").GetComponent<Button>().onClick.Invoke();
+                yield return null;
+                var player = Object.FindAnyObjectByType<TowerPlayerController>();
+                var radio = Object.FindAnyObjectByType<DispatcherRadio>();
+                var tower = GameObject.Find("Prototype-Tower-Room");
+                var fixtures = tower.transform.Find("Tower corner floodlights");
+                var lamps = fixtures.GetComponentsInChildren<Light>();
+                foreach (var mount in Object.FindObjectsByType<TowerBinocularMount>())
+                {
+                    Assert.That(mount.transform.Find("Cast binocular housing and optics/Binocular E keycap"), Is.Null);
+                }
+                var zones = tower.GetComponentsInChildren<TowerInteractionZone>();
+                var motor = player.GetComponent<CharacterController>();
+
+                void StandIn(string name)
+                {
+                    var zone = zones.Single(candidate => candidate.name == name);
+                    motor.enabled = false;
+                    player.transform.position = zone.GetComponent<BoxCollider>().bounds.center - player.transform.TransformVector(motor.center);
+                    motor.enabled = true;
+                }
+
+                IEnumerator Press(Key key)
+                {
+                    InputSystem.QueueStateEvent(keyboard, new KeyboardState(key));
+                    yield return null;
+                    yield return null;
+                    InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                    yield return null;
+                }
+
+                var settleDeadline = Time.unscaledTime + 2f;
+                while (!player.IsGrounded && Time.unscaledTime < settleDeadline) yield return null;
+                Assert.That(player.IsGrounded, Is.True);
+                player.TogglePerspective();
+                var character = player.GetComponentInChildren<Animator>();
+                var startY = player.transform.position.y;
+                var highest = startY;
+                var sawJumpAnimation = false;
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Space));
+                var jumpDeadline = Time.unscaledTime + 2f;
+                do
+                {
+                    yield return null;
+                    highest = Mathf.Max(highest, player.transform.position.y);
+                    sawJumpAnimation |= character.GetCurrentAnimatorStateInfo(0).IsName("Jump");
+                } while ((highest == startY || !player.IsGrounded) && Time.unscaledTime < jumpDeadline);
+                InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                Assert.That(highest - startY, Is.GreaterThan(.5f));
+                Assert.That(player.IsGrounded, Is.True);
+                Assert.That(sawJumpAnimation, Is.True);
+
+                yield return Press(Key.U);
+                yield return new WaitForSecondsRealtime(.24f);
+                var light = GameObject.Find("Personal flashlight").transform;
+                var hand = character.GetBoneTransform(HumanBodyBones.RightHand);
+                Assert.That(Vector3.Distance(light.position, hand.position), Is.LessThan(.16f));
+                Assert.That(GameObject.Find("First-person flashlight and hand"), Is.Null);
+                player.TogglePerspective();
+                yield return new WaitForSecondsRealtime(.24f);
+                Assert.That(GameObject.Find("First-person flashlight and hand"), Is.Not.Null);
+                yield return Press(Key.U);
+                yield return new WaitForSecondsRealtime(.24f);
+                Assert.That(light.gameObject.activeSelf, Is.False);
+
+                Assert.That(tower.transform.Find("Dispatch living area/Linen cupboard"), Is.Not.Null);
+                var nightFixtures = tower.transform.Find("Night station fixtures");
+                var firstPendant = nightFixtures.Find("Pendant warm pool").GetComponent<Light>();
+                var secondPendant = nightFixtures.Find("Second pendant/Pendant warm pool").GetComponent<Light>();
+                Assert.That(Vector3.Distance(firstPendant.transform.position, secondPendant.transform.position), Is.GreaterThan(4f));
+                Assert.That(Vector3.Angle(firstPendant.transform.forward, secondPendant.transform.forward), Is.GreaterThan(30f));
+
+                Assert.That(GameObject.Find("Подсказка устройства"), Is.Null);
+                yield return Press(Key.K);
+                Assert.That(lamps.Any(lamp => lamp.enabled), Is.False);
+                StandIn("Floodlight control interaction (North-west)");
+                yield return null;
+                Assert.That(GameObject.Find("Подсказка устройства"), Is.Not.Null);
+
+                var scale = Time.timeScale;
+                yield return Press(Key.Escape);
+                Assert.That(Time.timeScale, Is.Zero);
+                Assert.That(GameObject.Find("Меню паузы").GetComponentInParent<Canvas>().renderMode,
+                    Is.EqualTo(RenderMode.ScreenSpaceOverlay));
+                Assert.That(GameObject.Find("Подсказка устройства"), Is.Null);
+                yield return Press(Key.K);
+                Assert.That(lamps.Any(lamp => lamp.enabled), Is.False);
+                yield return Press(Key.Escape);
+                Assert.That(Time.timeScale, Is.EqualTo(scale));
+                foreach (Transform fixture in fixtures)
+                {
+                    StandIn($"Floodlight control interaction ({fixture.name})");
+                    var lamp = fixture.GetComponentInChildren<Light>();
+                    yield return Press(Key.K);
+                    Assert.That(lamps.Where(candidate => candidate.enabled), Is.EqualTo(new[] { lamp }));
+                    yield return Press(Key.K);
+                    Assert.That(lamps.Any(candidate => candidate.enabled), Is.False);
+                }
+
+                StandIn("Radio interaction");
+                yield return Press(Key.R);
+                Assert.That(radio.LatestMessage, Does.Contain("Copy."));
+                StandIn("Receiver interaction");
+                yield return Press(Key.T);
+                Assert.That(GameObject.Find("Сообщение рации").GetComponentInChildren<Text>().text,
+                    Is.EqualTo(radio.LatestMessage));
+
+                StandIn("Radio patch panel interaction");
+                yield return Press(Key.R);
+                Assert.That(radio.LatestMessage, Does.Not.Contain("Station on duty"));
+                yield return Press(Key.Y);
+                Assert.That(radio.LatestMessage, Does.Contain("Station on duty"));
+
+                StandIn("Binocular interaction");
+                yield return null;
+                var prompt = GameObject.Find("Подсказка устройства");
+                Assert.That(prompt.GetComponentsInChildren<Text>().Any(label => label.text == "E"), Is.True);
+                yield return Press(Key.E);
+                Assert.That(player.IsUsingBinoculars, Is.True);
+                yield return Press(Key.E);
+                Assert.That(player.IsUsingBinoculars, Is.False);
+
+                motor.enabled = false;
+                player.transform.position = tower.transform.Find("Desk interaction point").position;
+                motor.enabled = true;
+                yield return null;
+                Assert.That(GameObject.Find("Подсказка устройства"), Is.Null);
+                Assert.That(player.TryUseDesk(), Is.True);
+                yield return null;
+                Assert.That(GameObject.Find("Подсказка устройства"), Is.Null);
+                Assert.That(GameObject.Find("Desk operations screen").transform.Find("Desk operations/Статус/Открыть рацию"), Is.Null);
+                Assert.That(GameObject.Find("Desk surveillance controls").transform.Find("Координация бригад/Радиосвязь"), Is.Null);
+                yield return Press(Key.Escape);
+                Assert.That(Time.timeScale, Is.Zero);
+                GameObject.Find("ПРОДОЛЖИТЬ").GetComponent<Button>().onClick.Invoke();
+                Assert.That(Time.timeScale, Is.EqualTo(scale));
+                Assert.That(player.IsInterfaceOpen, Is.False);
+            }
+            finally
+            {
+                InputSystem.RemoveDevice(keyboard);
+                settings.backgroundBehavior = backgroundBehavior;
+#if UNITY_EDITOR
+                settings.editorInputBehaviorInPlayMode = editorInputBehavior;
+#endif
+                SceneManager.SetActiveScene(previousScene);
+                unload = SceneManager.UnloadSceneAsync(scene);
+            }
+            yield return unload;
+        }
+
+        private static void CheckPane(MeshRenderer pane, bool visible)
+        {
+            Assert.That(pane.transform.localScale.x, Is.EqualTo(6f));
+            Assert.That(pane.enabled, Is.EqualTo(visible));
+            Assert.That(pane.GetComponent<BoxCollider>().enabled, Is.True);
+        }
+
+        [UnityTest]
+        public IEnumerator BothDispatchersCanUseMountedBinoculars()
+        {
+            const string path = "Assets/Scenes/LastWatchPrototype.unity";
+            typeof(WorldAutoLoadController).GetField("freshScenePath", BindingFlags.Static | BindingFlags.NonPublic)
+                .SetValue(null, path);
+            yield return SceneManager.LoadSceneAsync(path, LoadSceneMode.Additive);
+            var scene = SceneManager.GetSceneByPath(path);
+            AsyncOperation unload = null;
+            try
+            {
+                var player = Object.FindAnyObjectByType<TowerPlayerController>();
+                var camera = GameObject.Find("Prototype-Camera").GetComponent<Camera>();
+                var stations = Object.FindAnyObjectByType<DispatcherStations>();
+                player.BeginWalking();
+                Assert.That(player.TryUseBinoculars(), Is.False);
+                var ordinaryField = camera.fieldOfView;
+                foreach (var tower in new[] { "Prototype-Tower-Room", "South watchtower" })
+                {
+                    var mounts = GameObject.Find(tower).GetComponentsInChildren<TowerBinocularMount>();
+                    Assert.That(mounts.Length, Is.EqualTo(1));
+                    var cabin = GameObject.Find(tower).transform;
+                    var mountPosition = cabin.InverseTransformPoint(mounts[0].transform.position);
+                    Assert.That(mountPosition.y, Is.EqualTo(.9725f).Within(.01f));
+                    Assert.That(mountPosition.z, Is.EqualTo(tower == "Prototype-Tower-Room" ? -8.3f : 6.45f).Within(.01f));
+                    var motor = player.GetComponent<CharacterController>();
+                    motor.enabled = false;
+                    player.transform.position = mounts[0].transform.position - .48f * mounts[0].transform.forward;
+                    motor.enabled = true;
+                    Assert.That(player.TryUseBinoculars(), Is.True);
+                    yield return new WaitForSecondsRealtime(.22f);
+                    Assert.That(camera.fieldOfView, Is.LessThan(24f));
+                    Assert.That(camera.transform.position, Is.EqualTo(mounts[0].View.position));
+                    var position = player.transform.position;
+                    player.Move(Vector2.up, .2f);
+                    Assert.That(player.transform.position, Is.EqualTo(position));
+                    if (stations.ActiveTower == TowerId.North)
+                        Assert.That(stations.TrySwitch(TowerId.South), Is.True);
+                    else
+                        player.ExitBinoculars();
+                    Assert.That(player.IsUsingBinoculars, Is.False);
+                    Assert.That(camera.fieldOfView, Is.EqualTo(ordinaryField));
+                }
+            }
+            finally { unload = SceneManager.UnloadSceneAsync(scene); }
+            yield return unload;
+        }
+
+        [UnityTest]
+        public IEnumerator ExplorerWalksDownAndBackUpTheTowerStairs()
+        {
+            const string scenePath = "Assets/Scenes/LastWatchPrototype.unity";
+            typeof(WorldAutoLoadController)
+                .GetField("freshScenePath", BindingFlags.Static | BindingFlags.NonPublic)
+                .SetValue(null, scenePath);
+            yield return SceneManager.LoadSceneAsync(scenePath, LoadSceneMode.Additive);
+            var scene = SceneManager.GetSceneByPath(scenePath);
+            AsyncOperation unload = null;
+            try
+            {
+                var controller = Object.FindAnyObjectByType<TowerPlayerController>();
+                var tower = GameObject.Find("Prototype-Tower-Room").transform;
+                var approaches = GameObject.Find("Tower approach").transform;
+                var lower = approaches.Find("Lower landing").GetComponent<Collider>().bounds;
+                var terrain = Object.FindAnyObjectByType<Terrain>();
+                var deck = controller.transform.position.y;
+                Assert.That(controller.CurrentControlZone?.Tower, Is.EqualTo(TowerId.North));
+                var deskButton = GameObject.Find("Leave Desk-Button").GetComponent<Button>();
+                deskButton.onClick.Invoke();
+                Assert.That(controller.IsWalking, Is.True);
+                controller.TogglePerspective();
+                Assert.That(controller.IsThirdPerson, Is.True);
+                controller.TogglePerspective();
+                Assert.That(controller.IsThirdPerson, Is.False);
+
+                Drive(controller, Vector2.left, 35);
+                Drive(controller, Vector2.up, 52);
+                Assert.That(tower.InverseTransformPoint(controller.transform.position).z, Is.InRange(4.35f, 4.94f), "The window must block movement.");
+                var route = approaches.Find("Stair route");
+                Assert.That(route.childCount, Is.EqualTo(14));
+                void Walk(float x, float z) => DriveTo(controller, tower.TransformPoint(x, 0, z));
+                Walk(0, 2.1f);
+                Walk(3.20f, 2.1f);
+                Walk(3.20f, -6f);
+                Walk(5.72f, -6f);
+                Walk(5.72f, 5.72f);
+                Walk(-5.72f, 5.72f);
+                Assert.That(controller.transform.position.y, Is.EqualTo(deck).Within(.17f));
+                Drive(controller, Vector2.up, 35);
+                Assert.That(tower.InverseTransformPoint(controller.transform.position).z, Is.LessThan(6.45f),
+                    "The balcony rail must block movement.");
+                Walk(-5.72f, -7.6f);
+                Walk(4.35f, -7.6f);
+                Walk(4.35f, -6f);
+                for (var index = route.childCount - 1; index >= 0; index--)
+                {
+                    var point = route.GetChild(index).position;
+                    DriveTo(controller, point);
+                    Assert.That(controller.transform.position.y, Is.EqualTo(point.y).Within(.28f), $"Descending at waypoint {index + 1}");
+                }
+                DriveTo(controller, lower.center + tower.right * .90f);
+                Assert.That(controller.transform.position.y, Is.EqualTo(terrain.SampleHeight(controller.transform.position) + terrain.GetPosition().y).Within(.15f));
+                Assert.That(controller.IsGrounded, Is.True);
+                Assert.That(controller.TryUseDesk(), Is.False);
+
+                foreach (Transform waypoint in route)
+                {
+                    DriveTo(controller, waypoint.position);
+                    Assert.That(controller.transform.position.y, Is.EqualTo(waypoint.position.y).Within(.28f), $"Ascending at {waypoint.name}");
+                }
+                Walk(3.20f, -6f);
+                Walk(3.20f, 1.8f);
+                Walk(1.07f, 2.4f);
+                Assert.That(controller.TryUseDesk(), Is.True);
+                Assert.That(GameObject.Find("Observation-Panel"), Is.Not.Null);
+            }
+            finally
+            {
+                unload = SceneManager.UnloadSceneAsync(scene);
+            }
+
+            yield return unload;
+        }
+
+        private static void DriveTo(TowerPlayerController player, Vector3 point)
+        {
+            for (var step = 0; step < 375; step++)
+            {
+                var offset = point - player.transform.position;
+                offset.y = 0;
+                if (offset.sqrMagnitude < .0036f) return;
+                var local = player.transform.InverseTransformDirection(offset.normalized);
+                player.Move(new Vector2(local.x, local.z), .0125f);
+            }
+            var surroundings = Physics.OverlapCapsule(player.transform.position + Vector3.up * .32f,
+                player.transform.position + Vector3.up * 1.48f, .38f);
+            Assert.Fail($"Could not reach {point:F2} from {player.transform.position:F2}. Nearby colliders: " +
+                string.Join(", ", System.Array.ConvertAll(surroundings, collider => collider.name)));
+        }
+
+        private static void Drive(TowerPlayerController player, Vector2 direction, int steps)
+        {
+            for (var index = 0; index < steps; index++)
+            {
+                player.Move(direction, 0.02f);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator SelectingTheTouristRoutesHelpAndDispatchToItBeforeTheFire()
+        {
+            const string scenePath = "Assets/Scenes/LastWatchPrototype.unity";
+            typeof(WorldAutoLoadController)
+                .GetField("freshScenePath", BindingFlags.Static | BindingFlags.NonPublic)
+                .SetValue(null, scenePath);
+            yield return SceneManager.LoadSceneAsync(scenePath, LoadSceneMode.Additive);
+            var scene = SceneManager.GetSceneByPath(scenePath);
+            AsyncOperation unload = null;
+            try
+            {
+                var root = Object.FindAnyObjectByType<GameCompositionRoot>();
+                var start = GameObject.Find("Start Shift-Button").GetComponent<Button>();
+                var select = GameObject.Find("Next Call-Button").GetComponent<Button>();
+                var hint = GameObject.Find("Action-Hint-Label").GetComponent<Text>();
+                var click = new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left };
+
+                Assert.That(select.interactable, Is.False);
+                ExecuteEvents.Execute(start.gameObject, click, ExecuteEvents.pointerClickHandler);
+                root.IncidentService.Publish(TowerId.South, "demo-lost-tourist");
+                root.IncidentService.Publish(TowerId.South, "demo-fire"); // game sources create unpublished signals
+                Assert.That(hint.text, Does.Contain("Selected: Fire / South"));
+                Assert.That(select.interactable, Is.True);
+                ExecuteEvents.Execute(select.gameObject, click, ExecuteEvents.pointerClickHandler);
+                Assert.That(hint.text, Does.Contain("Selected: Lost tourist / North"));
+
+                root.IncidentService.Advance(System.TimeSpan.FromSeconds(1), System.TimeSpan.FromSeconds(30));
+                Assert.That(hint.text, Does.Contain("Selected: Lost tourist / North"));
+                ExecuteEvents.Execute(GameObject.Find("Radio tab"), click, ExecuteEvents.pointerClickHandler);
+                ExecuteEvents.Execute(GameObject.Find("Request Help-Button"), click, ExecuteEvents.pointerClickHandler);
+                var requested = root.AssistanceService.GetPendingFor(TowerId.South);
+                Assert.That(requested.IncidentId, Is.EqualTo("demo-lost-tourist"));
+
+                ExecuteEvents.Execute(GameObject.Find("Dispatch Next-Button"), click, ExecuteEvents.pointerClickHandler);
+                Assert.That(root.Incidents.GetIncident("demo-lost-tourist").Status, Is.EqualTo(IncidentStatus.Assigned));
+                Assert.That(root.Incidents.GetIncident("demo-fire").Status, Is.EqualTo(IncidentStatus.Reported));
+                Assert.That(requested.Status, Is.EqualTo(AssistanceRequestStatus.Cancelled));
+                Assert.That(hint.text, Does.Contain("Selected: Fire / South"));
+                Assert.That(select.interactable, Is.False);
+            }
+            finally
+            {
+                unload = SceneManager.UnloadSceneAsync(scene);
+            }
+
+            yield return unload;
+        }
+
+        [UnityTest]
+        public IEnumerator PrototypeSceneBindsInputAndStartsShiftThroughItsButton()
+        {
+            const string scenePath = "Assets/Scenes/LastWatchPrototype.unity";
+            typeof(WorldAutoLoadController)
+                .GetField("freshScenePath", BindingFlags.Static | BindingFlags.NonPublic)
+                .SetValue(null, scenePath);
+            yield return SceneManager.LoadSceneAsync(scenePath, LoadSceneMode.Additive);
+            var scene = SceneManager.GetSceneByPath(scenePath);
+            AsyncOperation unload = null;
+            try
+            {
+                var root = Object.FindAnyObjectByType<GameCompositionRoot>();
+                var start = GameObject.Find("Start Shift-Button").GetComponent<Button>();
+                // The test drives the incident clock explicitly after exercising the real camera transition.
+                root.GetComponent<IncidentSimulationController>().enabled = false;
+                root.GetComponent<IncidentWaveController>().enabled = false;
+                Assert.That(root.Session.State, Is.EqualTo(GameSessionState.NotStarted));
+
+                var eventSystem = EventSystem.current;
+                Assert.That(eventSystem, Is.Not.Null);
+                var input = eventSystem.GetComponent<InputSystemUIInputModule>();
+                Assert.That(input, Is.Not.Null);
+                Assert.That(input.point.action.enabled, Is.True);
+                Assert.That(input.leftClick.action.enabled, Is.True);
+                Assert.That(start.GetComponentInParent<GraphicRaycaster>(), Is.Not.Null);
+                var click = new PointerEventData(eventSystem) { button = PointerEventData.InputButton.Left };
+                Assert.That(ExecuteEvents.Execute(start.gameObject, click, ExecuteEvents.pointerClickHandler), Is.True);
+                Assert.That(root.Session.State, Is.EqualTo(GameSessionState.Running));
+                root.IncidentService.Publish(TowerId.South, "demo-lost-tourist");
+                root.IncidentService.Publish(TowerId.South, "demo-fire"); // game sources create unpublished signals
+                yield return null;
+                Assert.That(Object.FindAnyObjectByType<TowerPlayerController>().TryUseDesk(), Is.True);
+                yield return null;
+                ClickDeskDisplay(false);
+                yield return null;
+                GameObject.Find("Развернуть карту").GetComponent<Button>().onClick.Invoke();
+                yield return null;
+                var fullMap = GameObject.Find("Панель безопасности").transform;
+                Assert.That(fullMap.GetComponentInParent<Canvas>().renderMode, Is.EqualTo(RenderMode.ScreenSpaceOverlay));
+                var map = (RectTransform)fullMap.Find("Рабочая область/Тактическая карта/Область карты/Сетка и периметр");
+                fullMap.Find("Рабочая область/Заголовок/Новая метка").GetComponent<Button>().onClick.Invoke();
+                var pinClick = new PointerEventData(eventSystem)
+                {
+                    button = PointerEventData.InputButton.Left,
+                    position = RectTransformUtility.WorldToScreenPoint(null, map.position)
+                };
+                Assert.That(ExecuteEvents.Execute(map.gameObject, pinClick, ExecuteEvents.pointerClickHandler), Is.True);
+                var remove = fullMap.Find("Рабочая область/Заголовок/Удалить метку").GetComponent<Button>();
+                Assert.That(remove.interactable, Is.True);
+                remove.onClick.Invoke();
+                Assert.That(remove.interactable, Is.False);
+                fullMap.Find("Рабочая область/Заголовок/Закрыть").GetComponent<Button>().onClick.Invoke();
+                // Story 003: «Журнал и вызовы» is tower B only; tower A opens the log from its menu item «Журнал».
+                (GameObject.Find("Диспетчерская") ?? GameObject.Find("Журнал")).GetComponent<Button>().onClick.Invoke();
+                yield return null;
+                var dispatchGroup = GameObject.Find("Observation-Panel").GetComponent<CanvasGroup>();
+                Assert.That(dispatchGroup.GetComponentInParent<Canvas>().renderMode, Is.EqualTo(RenderMode.WorldSpace));
+                Assert.That(dispatchGroup.interactable, Is.True);
+                ExecuteEvents.Execute(GameObject.Find("Teams tab"), click, ExecuteEvents.pointerClickHandler);
+                var secondFireTeam = GameObject.Find("Team row 2").GetComponent<Button>();
+                Assert.That(secondFireTeam.GetComponentInChildren<Text>().text, Does.Contain("Fire 02"));
+                ExecuteEvents.Execute(secondFireTeam.gameObject, click, ExecuteEvents.pointerClickHandler);
+                Assert.That(secondFireTeam.GetComponentInChildren<Text>().text, Does.Contain("✓"));
+                var southSignal = GameObject.Find("Reserve-Signals").transform.Find("sector-south");
+                Assert.That(southSignal.Find("Urgent").gameObject.activeInHierarchy, Is.True);
+                var locate = GameObject.Find("Locate Incident-Button").GetComponent<Button>();
+                Assert.That(locate.interactable, Is.True);
+                Assert.That(ExecuteEvents.Execute(locate.gameObject, click, ExecuteEvents.pointerClickHandler), Is.True);
+                var camera = root.GetComponent<ObservationCameraController>();
+                Assert.That(camera.IsTransitioning, Is.True, "Locate Incident did not start the camera rotation.");
+                var deadline = Time.realtimeSinceStartupAsDouble + 3.0;
+                while (camera.IsTransitioning && Time.realtimeSinceStartupAsDouble < deadline)
+                {
+                    yield return null;
+                }
+                Assert.That(camera.CurrentDirection, Is.EqualTo(ObservationDirection.South));
+
+                ExecuteEvents.Execute(GameObject.Find("Calls tab"), click, ExecuteEvents.pointerClickHandler);
+                var board = GameObject.Find("Incidents-Label").GetComponent<Text>();
+                root.IncidentService.Advance(System.TimeSpan.FromSeconds(17), System.TimeSpan.FromSeconds(30));
+                Assert.That(board.text, Does.Contain("Due 13s"));
+                var radioTab = GameObject.Find("Radio tab");
+                ExecuteEvents.Execute(radioTab, click, ExecuteEvents.pointerClickHandler);
+                Assert.That(GameObject.Find("Dispatch calls"), Is.Null);
+                var requestHelp = GameObject.Find("Request Help-Button").GetComponent<Button>();
+                ExecuteEvents.Execute(requestHelp.gameObject, click, ExecuteEvents.pointerClickHandler);
+                Assert.That(radioTab.GetComponentInChildren<Text>().text, Is.EqualTo("Help (1)"));
+                Assert.That(requestHelp.interactable, Is.False);
+                var dispatch = GameObject.Find("Dispatch Next-Button").GetComponent<Button>();
+                ExecuteEvents.Execute(dispatch.gameObject, click, ExecuteEvents.pointerClickHandler);
+                Assert.That(root.Incidents.GetIncident("demo-fire").AssignedUnitId, Is.EqualTo("north-fire-02"));
+                Assert.That(southSignal.Find("Urgent").gameObject.activeInHierarchy, Is.False);
+                Assert.That(southSignal.Find("Dispatched").gameObject.activeInHierarchy, Is.True);
+                Assert.That(requestHelp.interactable, Is.True, "A local dispatch must clear the obsolete request.");
+                var southTower = GameObject.Find("South Tower-Button").GetComponent<Button>();
+                ExecuteEvents.Execute(southTower.gameObject, click, ExecuteEvents.pointerClickHandler);
+                Assert.That(GameObject.Find("Accept Help-Button").GetComponent<Button>().interactable, Is.False);
+                var northTower = GameObject.Find("North Tower-Button").GetComponent<Button>();
+                ExecuteEvents.Execute(northTower.gameObject, click, ExecuteEvents.pointerClickHandler);
+                var complete = GameObject.Find("Complete Patrol-Button").GetComponent<Button>();
+                Assert.That(complete.interactable, Is.False);
+                ExecuteEvents.Execute(complete.gameObject, click, ExecuteEvents.pointerClickHandler);
+                Assert.That(southSignal.Find("Dispatched").gameObject.activeInHierarchy, Is.True);
+                root.IncidentService.Advance(System.TimeSpan.FromSeconds(13), System.TimeSpan.FromSeconds(30));
+                Assert.That(complete.interactable, Is.False);
+                Assert.That(board.text, Does.Contain("ETA 1s"));
+                Assert.That(board.text, Does.Contain("LATE"));
+                root.IncidentService.Advance(System.TimeSpan.FromSeconds(1), System.TimeSpan.FromSeconds(30));
+                Assert.That(complete.interactable, Is.True);
+                ExecuteEvents.Execute(complete.gameObject, click, ExecuteEvents.pointerClickHandler);
+                Assert.That(southSignal.Find("Dispatched").gameObject.activeInHierarchy, Is.False);
+
+                root.GetComponent<WorldAutoSaveController>().enabled = false;
+                var finish = GameObject.Find("Finish Shift-Button").GetComponent<Button>();
+                Assert.That(finish.interactable, Is.True);
+                ExecuteEvents.Execute(finish.gameObject, click, ExecuteEvents.pointerClickHandler);
+                Assert.That(root.Session.State, Is.EqualTo(GameSessionState.Finished));
+                Assert.That(GameObject.Find("Outcome-Label").GetComponent<Text>().text, Does.Contain("Late: 2"));
+                Assert.That(start.GetComponentInChildren<Text>().text, Is.EqualTo("New Shift"));
+                Assert.That(start.interactable, Is.True);
+            }
+            finally
+            {
+                unload = SceneManager.UnloadSceneAsync(scene);
+            }
+
+            yield return unload;
+        }
+
+        [UnityTest]
+        public IEnumerator CompletePatrolOnlyResolvesDirectAssignmentsForSelectedTower()
+        {
+            var runtimeObject = new GameObject("PatrolRuntime-Test");
+            var panelObject = new GameObject("PatrolPanel-Test", typeof(RectTransform));
+            panelObject.SetActive(false);
+            try
+            {
+                var root = runtimeObject.AddComponent<GameCompositionRoot>();
+                var panel = panelObject.AddComponent<SituationPanelController>();
+                var completePatrol = AddPanelControl<Button>(panel, "completePatrolButton");
+                var completeHelp = AddPanelControl<Button>(panel, "completeHelpButton");
+                var selectNorth = AddPanelControl<Button>(panel, "northTowerButton");
+                selectNorth.targetGraphic = selectNorth.gameObject.AddComponent<Image>();
+                var selectSouth = AddPanelControl<Button>(panel, "southTowerButton");
+                selectSouth.targetGraphic = selectSouth.gameObject.AddComponent<Image>();
+                var situation = AddPanelControl<Text>(panel, "situationLabel");
+                panelObject.SetActive(true);
+
+                Assert.That(completePatrol.interactable, Is.False);
+                root.SessionService.Start();
+                root.IncidentService.ReportFromTower(TowerId.North, "direct", "sector-north", IncidentType.LostTourist);
+                root.IncidentService.AssignNextAvailableUnit(TowerId.North, "north-search-01");
+                root.IncidentService.ReportFromTower(TowerId.South, "assisted", "sector-south", IncidentType.Fire);
+                root.AssistanceService.Request("help", TowerId.North, TowerId.South, "assisted");
+                root.AssistanceService.Accept("help", "south-fire-01");
+
+                selectSouth.onClick.Invoke();
+                Assert.That(completePatrol.interactable, Is.False);
+                Assert.That(completeHelp.interactable, Is.False);
+                completeHelp.onClick.Invoke();
+                completePatrol.onClick.Invoke();
+                Assert.That(root.Incidents.GetIncident("direct").Status, Is.EqualTo(IncidentStatus.Assigned));
+                Assert.That(root.Incidents.GetIncident("assisted").Status, Is.EqualTo(IncidentStatus.Assigned));
+                root.IncidentService.Advance(System.TimeSpan.FromSeconds(8), System.TimeSpan.FromSeconds(30));
+
+                selectNorth.onClick.Invoke();
+                Assert.That(completePatrol.interactable, Is.True);
+                completePatrol.onClick.Invoke();
+                Assert.That(root.Incidents.GetIncident("direct").Status, Is.EqualTo(IncidentStatus.Resolved));
+                Assert.That(root.Patrols.Get("north-search-01").Status, Is.EqualTo(PatrolUnitStatus.Available));
+                Assert.That(situation.text, Does.Contain("Available units: 7"));
+                Assert.That(situation.text, Does.Contain("Northern wetlands: <color=#7BE495>Stable</color>"));
+                Assert.That(completePatrol.interactable, Is.False);
+
+                selectSouth.onClick.Invoke();
+                Assert.That(completeHelp.interactable, Is.True);
+                completeHelp.onClick.Invoke();
+                Assert.That(root.Incidents.GetIncident("assisted").Status, Is.EqualTo(IncidentStatus.Resolved));
+
+                yield return null;
+            }
+            finally
+            {
+                Object.Destroy(panelObject);
+                Object.Destroy(runtimeObject);
+            }
+        }
+
+        private static T AddPanelControl<T>(SituationPanelController panel, string fieldName) where T : Component
+        {
+            var controlObject = new GameObject(fieldName, typeof(RectTransform));
+            controlObject.transform.SetParent(panel.transform, false);
+            var control = controlObject.AddComponent<T>();
+            typeof(SituationPanelController)
+                .GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic)
+                .SetValue(panel, control);
+            return control;
+        }
+
+        [UnityTest]
+        public IEnumerator StartingShiftAfterRestoreKeepsExistingDemoIncidentAndSeedsMissingOne()
+        {
+            var runtimeObject = new GameObject("RestoredShift-Test");
+            try
+            {
+                var root = runtimeObject.AddComponent<GameCompositionRoot>();
+                // Older saves could contain a ranger assigned to a fire before the specialist roster existed.
+                var legacyRoster = new PatrolRoster();
+                legacyRoster.Add(new PatrolUnit("south-ranger-01", TowerId.South, PatrolUnitType.Ranger));
+                legacyRoster.Add(new PatrolUnit("north-ranger-01", TowerId.North, PatrolUnitType.Ranger));
+                legacyRoster.Add(new PatrolUnit("north-maintenance-01", TowerId.North, PatrolUnitType.Maintenance));
+                var legacySectors = new SectorRegistry();
+                legacySectors.Add(root.Sectors.Get("sector-north"));
+                legacySectors.Add(root.Sectors.Get("sector-south"));
+                legacySectors.Add(root.Sectors.Get("sector-border"));
+                var legacyIncidents = new IncidentCoordinator(legacyRoster, legacySectors);
+                var legacyFire = new Incident("demo-fire", "sector-south", IncidentType.Fire);
+                legacyIncidents.ReportFromTower(TowerId.South, legacyFire);
+                legacyIncidents.AssignUnit(legacyFire.Id, "south-ranger-01");
+                legacySectors.Get("sector-south").RestoreCondition(SectorCondition.Critical);
+                root.RestoreWorld(new WorldSnapshotService(legacySectors, legacyIncidents, legacyRoster).Capture());
+                Assert.That(root.Sectors.Sectors, Has.Count.EqualTo(9));
+                Assert.That(root.Sectors.Get("sector-south").Condition, Is.EqualTo(SectorCondition.Critical));
+                Assert.That(root.Sectors.Get("east-camp").Condition, Is.EqualTo(SectorCondition.Stable));
+                runtimeObject.AddComponent<PrototypeScenarioSeeder>();
+
+                root.SessionService.Start();
+                yield return null;
+
+                Assert.That(root.Session.State, Is.EqualTo(GameSessionState.Running));
+                Assert.That(root.IncidentService.Incidents, Has.Count.EqualTo(2));
+                Assert.That(root.Incidents.GetIncident(legacyFire.Id).AssignedUnitId, Is.EqualTo("south-ranger-01"));
+                Assert.That(root.Patrols.Get("south-fire-01").Status, Is.EqualTo(PatrolUnitStatus.Available));
+                Assert.That(root.Incidents.GetIncident("demo-lost-tourist").Status, Is.EqualTo(IncidentStatus.Reported));
+            }
+            finally
+            {
+                Object.Destroy(runtimeObject);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator CompositionRootBuildsRuntimeServices()
+        {
+            var gameObject = new GameObject("CompositionRoot-Test");
+            var root = gameObject.AddComponent<GameCompositionRoot>();
+            gameObject.AddComponent<IncidentSimulationController>();
+            gameObject.AddComponent<WorldAutoSaveController>();
+
+            yield return null;
+
+            Assert.That(root.Session, Is.Not.Null);
+            Assert.That(root.Sectors, Is.Not.Null);
+            Assert.That(root.Patrols, Is.Not.Null);
+            Assert.That(root.Incidents, Is.Not.Null);
+            Assert.That(root.IncidentService, Is.Not.Null);
+            Assert.That(root.Assistance, Is.Not.Null);
+            Assert.That(root.AssistanceService, Is.Not.Null);
+            Assert.That(root.Commands, Is.Not.Null);
+            Assert.That(root.CommandGateway, Is.Not.Null);
+            Assert.That(root.CommandAudit, Is.Not.Null);
+            Assert.That(root.CommandTransport, Is.Not.Null);
+            Assert.That(root.CommandRateLimiter, Is.Not.Null);
+            Assert.That(root.CommandSequences, Is.Not.Null);
+            Assert.That(root.CommandFactory, Is.Not.Null);
+            Assert.That(root.Commands, Is.Not.Null);
+            Assert.That(root.SessionService, Is.Not.Null);
+            Assert.That(root.SessionSnapshots, Is.Not.Null);
+            Assert.That(root.WorldSnapshots, Is.Not.Null);
+            Assert.That(root.ObservationService, Is.Not.Null);
+            Assert.That(gameObject.GetComponent<ObservationCameraController>(), Is.Not.Null);
+            Assert.That(gameObject.GetComponent<IncidentSimulationController>(), Is.Not.Null);
+            Assert.That(gameObject.GetComponent<WorldAutoSaveController>(), Is.Not.Null);
+
+            Object.Destroy(gameObject);
+        }
+    }
+}

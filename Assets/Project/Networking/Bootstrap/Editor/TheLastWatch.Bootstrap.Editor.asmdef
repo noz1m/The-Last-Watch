@@ -1,0 +1,23 @@
+{
+    "name": "TheLastWatch.Bootstrap.Editor",
+    "rootNamespace": "TheLastWatch.Networking.Bootstrap.Editor",
+    "references": [
+        "TheLastWatch.Bootstrap",
+        "Unity.InputSystem",
+        "Unity.RenderPipelines.Universal.Runtime"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "optionalUnityReferences": [
+        "TestAssemblies"
+    ],
+    "noEngineReferences": false
+}

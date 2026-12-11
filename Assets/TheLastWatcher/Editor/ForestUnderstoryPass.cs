@@ -6,6 +6,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using Object = UnityEngine.Object;
+using Forest = TheLastWatch.Networking.Bootstrap.ReserveForestRenderer;
 
 namespace TheLastWatcher.MapGen
 {
@@ -172,8 +173,83 @@ namespace TheLastWatcher.MapGen
             return origin.y + h * data.size.y;
         }
 
+        [MenuItem("Tools/The Last Watch/Bake Lowland Tree Planting Mask")]
+        public static void BakeLowlandTreePlanting()
+        {
+            const string path = Generated + "Terrain/Reserve_LowlandPlanting.bytes";
+            var scene = EditorSceneManager.OpenScene(ScenePath);
+            var terrain = Object.FindAnyObjectByType<Terrain>();
+            if (!terrain || !terrain.TryGetComponent<TheLastWatch.Networking.Bootstrap.ReserveForestRenderer>(out var forest))
+                throw new InvalidOperationException("The reserve forest renderer is missing.");
+            var protection = BuildProtectionMask(terrain, plantingTrees: true);
+            var data = terrain.terrainData;
+            var layers = data.terrainLayers;
+            var rockLayer = Array.FindIndex(layers, layer => layer && layer.name == "TL_Rock");
+            var snowLayer = Array.FindIndex(layers, layer => layer && layer.name == "TL_Snow");
+            var aw = data.alphamapWidth;
+            var ah = data.alphamapHeight;
+            var surface = data.GetAlphamaps(0, 0, aw, ah);
+            var mask = new byte[MaskGrid * MaskGrid];
+            var count = 0;
+            for (var z = 0; z < MaskGrid; z++)
+            for (var x = 0; x < MaskGrid; x++)
+            {
+                bool lowland = true;
+                for (var dz = 0; dz <= 4 && lowland; dz++)
+                for (var dx = 0; dx <= 4 && lowland; dx++)
+                {
+                    var u = (x + dx * .25f) / MaskGrid;
+                    var v = (z + dz * .25f) / MaskGrid;
+                    var ax = Mathf.Min(aw - 1, (int)(u * aw));
+                    var az = Mathf.Min(ah - 1, (int)(v * ah));
+                    lowland = data.GetInterpolatedHeight(u, v) <= Forest.TreeLineHeight &&
+                        data.GetSteepness(u, v) <= Forest.TreeSlopeLimit &&
+                        (rockLayer < 0 || surface[az, ax, rockLayer] < .52f) &&
+                        (snowLayer < 0 || surface[az, ax, snowLayer] < .25f);
+                }
+                if (!lowland) continue;
+                var index = z * MaskGrid + x;
+                mask[index] = Forest.LowlandBiome;
+                if (protection[z, x] <= .05f) continue;
+                mask[index] |= Forest.PlantingAllowed;
+                count++;
+            }
+            var rocks = Array.FindIndex(data.treePrototypes, prototype => prototype.prefab.name == "Rock_Boulder");
+            var originals = data.treeInstances;
+            var retained = originals.Where(tree =>
+            {
+                if (tree.prototypeIndex == rocks) return true;
+                var u = tree.position.x;
+                var v = tree.position.z;
+                var x = Mathf.Clamp((int)(u * MaskGrid), 0, MaskGrid - 1);
+                var z = Mathf.Clamp((int)(v * MaskGrid), 0, MaskGrid - 1);
+                return (mask[z * MaskGrid + x] & Forest.LowlandBiome) != 0 &&
+                    data.GetInterpolatedHeight(u, v) <= Forest.TreeLineHeight &&
+                    data.GetSteepness(u, v) <= Forest.TreeSlopeLimit;
+            }).ToArray();
+            if (retained.Length != originals.Length) data.SetTreeInstances(retained, false);
+            Debug.Log($"RESERVE TREE LINE: removed {originals.Length - retained.Length} legacy mountain trees.");
+            ReserveGroundCover.Bake(terrain);
+            AssetDatabase.SaveAssets();
+
+            File.WriteAllBytes(path, mask);
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+            var binding = new SerializedObject(forest);
+            binding.FindProperty("plantingMask").objectReferenceValue = AssetDatabase.LoadAssetAtPath<TextAsset>(path);
+            binding.ApplyModifiedPropertiesWithoutUndo();
+            if (!EditorSceneManager.SaveScene(scene))
+                throw new IOException("Could not save lowland tree planting mask.");
+            Debug.Log($"RESERVE LOWLAND MASK: {count}/{mask.Length} cells suitable for new trees.");
+        }
+
+        public static void BakeLowlandAndBuild()
+        {
+            BakeLowlandTreePlanting();
+            AutonomousBuildMac.BuildStaging();
+        }
+
         /// <summary>1 where relief may be applied, 0 near roads, rivers, lakes, trails, tower pads, camps, the hub, coast and any placed prop.</summary>
-        private static float[,] BuildProtectionMask(Terrain terrain)
+        private static float[,] BuildProtectionMask(Terrain terrain, bool plantingTrees = false)
         {
             var data = terrain.terrainData;
             var size = data.size;
@@ -217,7 +293,10 @@ namespace TheLastWatcher.MapGen
                 var go = GameObject.Find(name);
                 if (go) Disc(go.transform.position, radius);
             }
-            foreach (var name in new[] { "Prototype-Tower-Room", "South watchtower", "Tower approach", "South tower stairs" }) Site(name, 60f);
+            Site("Prototype-Tower-Room", plantingTrees ? 26f : 60f);
+            Site("South watchtower", plantingTrees ? 26f : 60f);
+            Site("Tower approach", plantingTrees ? 19f : 60f);
+            Site("South tower stairs", plantingTrees ? 19f : 60f);
             Site("CentralHub", 60f);
             var map = terrain.transform.parent;
             if (map && map.Find("Campsites")) foreach (Transform camp in map.Find("Campsites")) Disc(camp.position, 40f);

@@ -27,7 +27,9 @@ namespace TheLastWatch.Networking.Bootstrap
             IncidentType.FenceBreach => "Повреждение ограждения",
             IncidentType.InjuredAnimal => "Раненое животное",
             IncidentType.EquipmentFailure => "Отказ оборудования",
-            _ => "Нарушитель"
+            IncidentType.Trespass => "Нарушитель",
+            IncidentType.Poaching => "Браконьерство",
+            _ => type.ToString()
         };
 
         /// <summary>Russian player-facing priority name; the same words as tower B's priority buttons.</summary>

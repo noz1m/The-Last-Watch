@@ -12,6 +12,7 @@ namespace TheLastWatch.Core.Domain
             IncidentType.EquipmentFailure => PatrolUnitType.Maintenance,
             IncidentType.InjuredAnimal => PatrolUnitType.WildlifeSpecialist,
             IncidentType.Trespass => PatrolUnitType.Ranger,
+            IncidentType.Poaching => PatrolUnitType.Hunter,
             _ => throw new ArgumentOutOfRangeException(nameof(incident))
         };
     }

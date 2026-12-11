@@ -31,6 +31,7 @@ namespace TheLastWatch.Networking.Bootstrap
             [PatrolUnitType.Maintenance] = (true, new Color(.30f, .38f, .48f)),
             [PatrolUnitType.SearchAndRescue] = (false, new Color(.92f, .45f, .08f)),
             [PatrolUnitType.WildlifeSpecialist] = (true, new Color(.20f, .42f, .22f)),
+            [PatrolUnitType.Hunter] = (true, new Color(.28f, .32f, .19f)),
         };
 
         private readonly Dictionary<PatrolUnitType, RawImage> slots = new();

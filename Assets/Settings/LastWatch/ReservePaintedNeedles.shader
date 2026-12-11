@@ -5,7 +5,7 @@ Shader "The Last Watch/Painted Needles"
         [MainTexture] _BaseMap ("Needle atlas", 2D) = "white" {}
         [MainColor] _BaseColor ("Tint", Color) = (1,1,1,1)
         _Cutoff ("Alpha cutoff", Range(0,1)) = .37
-        _VertexShading ("Vertex shading", Range(0,1)) = 0
+        _VertexShading ("Sprig shading", Range(0,1)) = 0
         _WindStrength ("Wind strength", Range(0,1)) = 0
         [Enum(UnityEngine.Rendering.CullMode)] _Cull ("Cull mode", Float) = 0
         [Toggle(_ALPHATEST_ON)] _AlphaClip ("Alpha clip", Float) = 1
@@ -33,7 +33,6 @@ Shader "The Last Watch/Painted Needles"
             float4 position : POSITION;
             half3 normal : NORMAL;
             float2 uv : TEXCOORD0;
-            half4 color : COLOR;
             UNITY_VERTEX_INPUT_INSTANCE_ID
         };
 
@@ -104,7 +103,12 @@ Shader "The Last Watch/Painted Needles"
                 output.position = TransformWorldToHClip(output.world);
                 output.normal = TransformObjectToWorldNormal(input.normal);
                 output.uv = TRANSFORM_TEX(input.uv, _BaseMap);
-                output.shade = lerp(1, input.color.r, _VertexShading);
+                // The atlas position gives each sprig the same shading on a curved branch
+                // or a distant card, even when the simpler mesh has fewer vertices.
+                half branch = saturate((input.uv.y - .024) / .723);
+                half sides = abs(input.uv.x * 2 - 1);
+                half sprigShade = lerp(.72, .99, branch) * lerp(1, .885, sides);
+                output.shade = lerp(1, sprigShade, _VertexShading);
                 output.fog = ComputeFogFactor(output.position.z);
                 return output;
             }
@@ -112,7 +116,6 @@ Shader "The Last Watch/Painted Needles"
             half4 Frag(Varyings input, FRONT_FACE_TYPE face : FRONT_FACE_SEMANTIC) : SV_Target
             {
                 half4 needles = SampleNeedles(input.uv);
-                half edge = smoothstep(_Cutoff, _Cutoff + .28, needles.a);
                 half3 normal = normalize(input.normal) * IS_FRONT_VFACE(face, 1, -1);
                 Light sun = GetMainLight(TransformWorldToShadowCoord(input.world));
                 half direct = saturate(dot(normal, sun.direction) * .79 + .21);
@@ -120,7 +123,7 @@ Shader "The Last Watch/Painted Needles"
                 half3 ambient = max(SampleSH(normal), SampleSH(half3(0, 1, 0)) * .46);
                 half3 daylight = sun.color * (direct + transmission) * sun.shadowAttenuation;
                 half3 painted = needles.rgb * _BaseColor.rgb * (ambient * .91 + daylight);
-                return half4(MixFog(input.shade * painted * lerp(.76, 1, edge), input.fog), 1);
+                return half4(MixFog(input.shade * painted, input.fog), 1);
             }
             ENDHLSL
         }

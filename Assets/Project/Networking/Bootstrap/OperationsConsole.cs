@@ -35,7 +35,10 @@ namespace TheLastWatch.Networking.Bootstrap
         [SerializeField] private DispatcherRadio radio;
         [SerializeField] private ReserveInfrastructure infrastructure;
 
-        private RectTransform lobby, pause, hud, detail, options, invite;
+        private RectTransform lobby, pause, hud, detail, options, invite, shiftOutcomePanel;
+        private Text shiftOutcomeTitle, shiftOutcomeStats;
+        private Button finishShiftButton;
+        private double shiftStartedAt = -1;
         private const double RejectionShownSeconds = 10;
         private Text lobbyStatus, pauseStatus, clock, shiftStatus, teamNames, teamCounts, detailText, settingsTitle, inviteStatus;
         private InputField address, code;
@@ -97,7 +100,8 @@ namespace TheLastWatch.Networking.Bootstrap
         private bool showDeviceStatus;
         private float previousTimeScale = 1, refreshAt;
         private int section;
-        private bool InMenu => lobby.gameObject.activeSelf || pause.gameObject.activeSelf;
+        private bool InMenu => lobby.gameObject.activeSelf || pause.gameObject.activeSelf ||
+            (shiftOutcomePanel && shiftOutcomePanel.gameObject.activeSelf);
         private readonly InputAction fogToggle = new("Toggle reserve fog", InputActionType.Button, "<Keyboard>/m");
         private static readonly Vector2 LowerCenter = new(.5f, 0);
         private static readonly Vector2 TopRight = Vector2.one;
@@ -161,9 +165,12 @@ namespace TheLastWatch.Networking.Bootstrap
             invite = Panel(parent, "Подключение напарника", new Vector2(.5f,.5f), Vector2.zero, new Vector2(544, 355));
             invite.GetComponent<Image>().raycastTarget = true;
             BuildInvite(invite);
+            shiftOutcomePanel = Layer(parent, "Итоги смены");
+            BuildShiftOutcome(shiftOutcomePanel);
             pause.gameObject.SetActive(false);
             options.gameObject.SetActive(false);
             invite.gameObject.SetActive(false);
+            shiftOutcomePanel.gameObject.SetActive(false);
             if (securityMonitorSurface)
             {
                 securityMonitorSurface.SetParent(consoleSurface, false);
@@ -672,6 +679,9 @@ namespace TheLastWatch.Networking.Bootstrap
             }
             publishButton = Button(detail, "Опубликовать", new Rect(14, 194, 200, 34), PublishSelected, true);
             publishButton.gameObject.name = "Publish incident";
+            finishShiftButton = Button(detail, "Завершить смену", new Rect(14, 194, 210, 34), FinishShift, true);
+            finishShiftButton.gameObject.name = "Finish shift";
+            finishShiftButton.gameObject.SetActive(false);
             priorityActions = Rect(detail, "Действия координатора", Vector2.up, new Vector2(14, -143), new Vector2(522, 38));
             Button(priorityActions, "Следующий вызов", new Rect(0, 0, 160, 35), SelectNextPriorityIncident);
             var titles = new[] { "Низкий", "Обычный", "Высокий", "Критический" };
@@ -1152,7 +1162,7 @@ namespace TheLastWatch.Networking.Bootstrap
             renderPipeline.renderScale = percent / 100f;
             if (observation.TargetCamera.TryGetComponent<UniversalAdditionalCameraData>(out var cameraData))
             {
-                var enableShadows = percent >= 125;
+                var enableShadows = percent >= 85;
                 var newlyEnabled = enableShadows && !cameraData.renderShadows;
                 cameraData.renderShadows = enableShadows;
                 if (save && newlyEnabled && terrain.TryGetComponent<ReserveForestRenderer>(out var forest))
@@ -1277,6 +1287,10 @@ namespace TheLastWatch.Networking.Bootstrap
         private void Refresh()
         {
             if (lobby.gameObject.activeSelf && root.Session.State == GameSessionState.Running) LeaveLobby();
+            if (root.Session.State == GameSessionState.Running && shiftStartedAt < 0)
+                shiftStartedAt = Time.unscaledTimeAsDouble;
+            if (shiftOutcomePanel && root.Session.State == GameSessionState.Finished && !shiftOutcomePanel.gameObject.activeSelf)
+                ShowShiftOutcome();
             var observer = stations.ActiveTower == TowerId.North;
             if (deskSecurity != null)
             {
@@ -1352,11 +1366,13 @@ namespace TheLastWatch.Networking.Bootstrap
 
         private static string TeamName(PatrolUnitType type) => type switch
         {
-            PatrolUnitType.FireCrew => "Пожарные",
-            PatrolUnitType.Ranger => "Егеря",
-            PatrolUnitType.Maintenance => "Техники",
-            PatrolUnitType.SearchAndRescue => "Спасатели",
-            _ => "Спец. по животным"
+            PatrolUnitType.FireCrew          => "Пожарные",
+            PatrolUnitType.Ranger            => "Егеря",
+            PatrolUnitType.Maintenance       => "Техники",
+            PatrolUnitType.SearchAndRescue   => "Спасатели",
+            PatrolUnitType.WildlifeSpecialist => "Биологи",
+            PatrolUnitType.Hunter            => "Охотники",
+            _                               => type.ToString()
         };
 
         private void ActivateTool(bool observer, int index)
@@ -1465,15 +1481,16 @@ namespace TheLastWatch.Networking.Bootstrap
 
             priorityActions.gameObject.SetActive(selectedDetail == "Приоритеты" && stations.ActiveTower == TowerId.South);
             publishButton.gameObject.SetActive(selectedDetail == "Приоритеты" && stations.ActiveTower == TowerId.South);
+            if (finishShiftButton)
+                finishShiftButton.gameObject.SetActive(selectedDetail == "Время смены" && root.Session.State == GameSessionState.Running);
             var content = selectedDetail switch
             {
                 SpotlightTitle => "K · Включить все или погасить работающие",
                 "Приоритеты" => PrioritySummary(),
-                "Время смены" => $"{DateTime.Now:HH:mm} · {(lighting.IsNight ? "Ночь" : "День")}",
+                "Время смены" => ShiftTimeSummary(),
                 "Теплосигналы" => SecurityDashboard.HeatReadout(Visible, SectorName),
                 "Громкоговоритель" => "Передан звуковой сигнал у башни.",
-                "Электросеть" => $"Северные ворота: {(infrastructure.IsOpen(0) ? "открыты" : "закрыты")}\n" +
-                    $"Западные ворота: {(infrastructure.IsOpen(1) ? "открыты" : "закрыты")}\nПриводов в работе: {infrastructure.MovingCount}",
+                "Электросеть" => PowerGridSummary(),
                 "GPS бригад" => string.Join("\n", root.Patrols.Units.Where(unit => unit.Status == PatrolUnitStatus.Dispatched)
                     .Select(unit => $"{unit.Id}   {unit.AssignmentId}   {Math.Ceiling(unit.TravelRemaining.TotalSeconds)} с")
                     .DefaultIfEmpty("Бригады в пути отсутствуют.")),
@@ -1588,9 +1605,74 @@ namespace TheLastWatch.Networking.Bootstrap
         private void ReturnToLobby()
         {
             closingMenu = true;
+            shiftStartedAt = -1;
+            if (shiftOutcomePanel) shiftOutcomePanel.gameObject.SetActive(false);
             ClosePause();
             if (!coop.IsGuest && (coop.PlayingOnline || coop.HasConnectionAttempt)) coop.Stop();
             WorldAutoLoadController.ReloadFresh(gameObject.scene);
+        }
+
+        private void BuildShiftOutcome(RectTransform layer)
+        {
+            Dim(layer, new Color32(5, 11, 12, 210));
+            var panel = Panel(layer, "Карточка итогов смены", new Vector2(.5f, .5f), Vector2.zero, new Vector2(520, 340));
+            shiftOutcomeTitle = Label(panel, "ИТОГИ СМЕНЫ", new Rect(24, 18, 472, 40), 24, Accent, TextAnchor.MiddleCenter);
+            shiftOutcomeStats = Label(panel, "", new Rect(28, 70, 464, 178), 17, Ink, TextAnchor.UpperLeft);
+            Button(panel, "НОВАЯ СМЕНА", new Rect(28, 268, 224, 44), ReturnToLobby, true);
+            Button(panel, "ВЫХОД", new Rect(268, 268, 224, 44), Application.Quit);
+        }
+
+        private void FinishShift()
+        {
+            if (root.Session.State != GameSessionState.Running) return;
+            if (!coop.Relay(CoopAction.EndShift))
+                root.SessionService.Finish();
+            ShowShiftOutcome();
+        }
+
+        private void ShowShiftOutcome()
+        {
+            if (!shiftOutcomePanel) return;
+            var outcome = ShiftOutcomeEvaluator.Evaluate(root.Session, root.IncidentService.Incidents);
+            var elapsed = shiftStartedAt >= 0 ? TimeSpan.FromSeconds(Math.Max(0, Time.unscaledTimeAsDouble - shiftStartedAt)) : TimeSpan.Zero;
+            var success = outcome.Status == ShiftOutcomeStatus.Success;
+            shiftOutcomeTitle.text = success ? "СМЕНА ЗАВЕРШЕНА · УСПЕХ" : "СМЕНА ЗАВЕРШЕНА · ЕСТЬ ОТКРЫТЫЕ ВЫЗОВЫ";
+            shiftOutcomeTitle.color = success ? Accent : Warning;
+            shiftOutcomeStats.text =
+                $"Итоговые очки: {outcome.Score}\n" +
+                $"Закрыто происшествий: {outcome.ResolvedIncidents}\n" +
+                $"Осталось открытых: {outcome.UnresolvedIncidents}\n" +
+                $"Допущено эскалаций: {outcome.EscalatedIncidents}\n" +
+                $"Длительность смены: {elapsed:mm\\:ss}";
+            player.IsInterfaceOpen = true;
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+            shiftOutcomePanel.SetAsLastSibling();
+            shiftOutcomePanel.gameObject.SetActive(true);
+        }
+
+        private string ShiftTimeSummary()
+        {
+            var outcome = ShiftOutcomeEvaluator.Evaluate(root.Session, root.IncidentService.Incidents);
+            var elapsed = shiftStartedAt >= 0 ? TimeSpan.FromSeconds(Math.Max(0, Time.unscaledTimeAsDouble - shiftStartedAt)) : TimeSpan.Zero;
+            return $"{DateTime.Now:HH:mm} · {(lighting.IsNight ? "Ночь" : "День")} · Смена {elapsed:mm\\:ss}\n" +
+                $"Закрыто: {outcome.ResolvedIncidents} · Активно: {outcome.UnresolvedIncidents} · Эскалаций: {outcome.EscalatedIncidents}\n" +
+                $"Текущий счёт: {outcome.Score}";
+        }
+
+        private string PowerGridSummary()
+        {
+            var activeSpotlights = 0;
+            var lights = ActiveSpotlights;
+            if (lights)
+                for (var i = 0; i < TowerSpotlights.Count; i++)
+                    if (lights.IsOn(i)) activeSpotlights++;
+            var loadKw = 1.4f + activeSpotlights * 0.6f + infrastructure.MovingCount * 1.2f;
+            var loadState = loadKw > 4.2f ? "высокая нагрузка" : "норма";
+            return $"Северные ворота: {(infrastructure.IsOpen(0) ? "открыты" : "закрыты")}\n" +
+                $"Западные ворота: {(infrastructure.IsOpen(1) ? "открыты" : "закрыты")}\n" +
+                $"Приводов в работе: {infrastructure.MovingCount} · Прожекторов Б: {activeSpotlights}\n" +
+                $"Нагрузка резерва: {loadKw:F1} / 6.0 кВт ({loadState})";
         }
 
         private void ShowInvite()

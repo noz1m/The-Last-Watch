@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using Unity.Jobs;
@@ -14,7 +15,7 @@ namespace TheLastWatch.Networking.Bootstrap
     /// Record: start the player with <c>-record-pso &lt;file&gt;</c>; every state the run touches is traced and
     /// written to the file when the player quits. Replay: each <c>*.graphicsstate</c> in
     /// <c>StreamingAssets/ReservePSO</c> recorded for the current graphics API is warmed up on job threads while
-    /// the first scene loads when launched with <c>-prewarm-pso</c>.
+    /// the loading screen is visible. Use <c>-no-pso-warmup</c> for profiling cold runs.
     /// </para>
     /// </summary>
     public static class ReservePipelineWarmup
@@ -22,7 +23,6 @@ namespace TheLastWatch.Networking.Bootstrap
         /// <summary>Folder under StreamingAssets holding recorded collections.</summary>
         public const string Folder = "ReservePSO";
 
-        private static readonly List<GraphicsStateCollection> Loaded = new();
         private static GraphicsStateCollection recording;
         private static string recordingPath;
 
@@ -41,10 +41,7 @@ namespace TheLastWatch.Networking.Bootstrap
             if (record >= 0 && record + 1 < args.Length)
             {
                 StartRecording(args[record + 1]);
-                return;
             }
-            if (System.Array.IndexOf(args, "-prewarm-pso") >= 0 &&
-                System.Array.IndexOf(args, "-no-pso-warmup") < 0) WarmUp();
         }
 
         private static void StartRecording(string path)
@@ -71,25 +68,38 @@ namespace TheLastWatch.Networking.Bootstrap
             recording = null;
         }
 
-        private static void WarmUp()
+        internal static IEnumerator WarmBeforeReserve()
         {
+            if (Application.isEditor || recording != null ||
+                System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-no-pso-warmup") >= 0)
+                yield break;
+
             var folder = Path.Combine(Application.streamingAssetsPath, Folder);
-            if (!Directory.Exists(folder)) return;
+            if (!Directory.Exists(folder)) yield break;
             var start = Time.realtimeSinceStartupAsDouble;
             var handle = default(JobHandle);
-            foreach (var file in Directory.GetFiles(folder, "*.graphicsstate"))
+            var loaded = new List<GraphicsStateCollection>();
+            try
             {
-                var collection = new GraphicsStateCollection();
-                if (!collection.LoadFromFile(file) || collection.graphicsDeviceType != SystemInfo.graphicsDeviceType)
-                    continue;
-                Loaded.Add(collection); // Keep the collection alive while its job runs.
-                handle = JobHandle.CombineDependencies(handle, collection.WarmUp());
-                WarmedStateCount += collection.totalGraphicsStateCount;
+                foreach (var file in Directory.GetFiles(folder, "*.graphicsstate"))
+                {
+                    var collection = new GraphicsStateCollection();
+                    if (!collection.LoadFromFile(file) || collection.graphicsDeviceType != SystemInfo.graphicsDeviceType)
+                        continue;
+                    loaded.Add(collection);
+                    handle = JobHandle.CombineDependencies(handle, collection.WarmUp());
+                    WarmedStateCount += collection.totalGraphicsStateCount;
+                    yield return null;
+                }
+                while (!handle.IsCompleted) yield return null;
             }
-            // Loading time, not play time: finish before the first frame is drawn.
-            handle.Complete();
+            finally
+            {
+                handle.Complete();
+                System.GC.KeepAlive(loaded);
+            }
             WarmupMilliseconds = (Time.realtimeSinceStartupAsDouble - start) * 1000d;
-            Debug.Log($"RESERVE PSO WARMUP {WarmedStateCount} states from {Loaded.Count} collections in {WarmupMilliseconds:F0} ms");
+            Debug.Log($"RESERVE PSO WARMUP {WarmedStateCount} states from {loaded.Count} collections in {WarmupMilliseconds:F0} ms");
         }
     }
 }

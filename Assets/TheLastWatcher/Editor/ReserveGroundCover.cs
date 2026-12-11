@@ -79,6 +79,101 @@ namespace TheLastWatcher.MapGen
             terrain.drawTreesAndFoliage = true;
         }
 
+        public static void Bake(Terrain terrain)
+        {
+            var data = terrain.terrainData;
+            var allowed = ReserveVisualUpgrade.TerrainPlantingMask(terrain, true);
+            var prototypes = data.detailPrototypes;
+            var meadow = System.Array.FindIndex(prototypes, p => p.prototype && p.prototype.name == "Reserve_MeadowGrass");
+            var tuft = System.Array.FindIndex(prototypes, p => p.prototype && p.prototype.name == "Forest_GrassTuft");
+            var fern = System.Array.FindIndex(prototypes, p => p.prototype && p.prototype.name.Contains("fern_02"));
+            var shrub = System.Array.FindIndex(prototypes, p => p.prototype && p.prototype.name.Contains("shrub_02"));
+            if (meadow < 0 || tuft < 0 || fern < 0 || shrub < 0)
+                throw new System.InvalidOperationException("The reserve grass, fern or shrub detail prototype is missing.");
+
+            var width = data.detailWidth;
+            var height = data.detailHeight;
+            var detailMaps = new int[prototypes.Length][,];
+            for (var i = 0; i < prototypes.Length; i++)
+            {
+                detailMaps[i] = data.GetDetailLayer(0, 0, width, height, i);
+                if (prototypes[i].usePrototypeMesh) prototypes[i].useInstancing = true;
+            }
+            data.detailPrototypes = prototypes;
+            var layers = data.terrainLayers;
+            int Layer(string name) => System.Array.FindIndex(layers, layer => layer && layer.name == name);
+            var grass = Layer("TL_Grass");
+            var leaf = Layer("TL_LeafLitter");
+            var floor = Layer("TL_ForestFloor");
+            var soil = Layer("TL_Dirt");
+            var stone = Layer("TL_Rock");
+            if (grass < 0 || leaf < 0 || floor < 0 || soil < 0 || stone < 0)
+                throw new System.InvalidOperationException("The terrain surface layers required for grass are missing.");
+            var aw = data.alphamapWidth;
+            var ah = data.alphamapHeight;
+            var weights = data.GetAlphamaps(0, 0, aw, ah);
+            var cover = new bool[height, width];
+            var count = 0;
+            long grassInstances = 0;
+            for (var z = 0; z < height; z++)
+            for (var x = 0; x < width; x++)
+            {
+                var u = (x + .5f) / width;
+                var v = (z + .5f) / height;
+                var ax = Mathf.Min(aw - 1, (int)(u * aw));
+                var az = Mathf.Min(ah - 1, (int)(v * ah));
+                var altitude = data.GetInterpolatedHeight(u, v);
+                var slope = data.GetSteepness(u, v);
+                var bareRock = altitude > 146f || slope > 38f || weights[az, ax, stone] > .64f;
+                if (bareRock)
+                {
+                    foreach (var map in detailMaps) map[z, x] = 0;
+                    continue;
+                }
+                if (!allowed[(int)(v * allowed.GetLength(0)), (int)(u * allowed.GetLength(1))]) continue;
+                cover[z, x] = true;
+                count++;
+                var patch = Mathf.PerlinNoise(u * 63f + 11.2f, v * 63f + 8.8f);
+                // Keep a budget per 2 m Terrain detail cell while filling the gaps between old patches.
+                detailMaps[meadow][z, x] = Mathf.Clamp(detailMaps[meadow][z, x], 2, patch > .54f ? 5 : 3);
+                detailMaps[tuft][z, x] = Mathf.Clamp(detailMaps[tuft][z, x], patch > .54f ? 1 : 0, 2);
+                var hash = unchecked((uint)x * 0x9e3779b9u ^ (uint)z * 0x85ebca6bu);
+                hash ^= hash >> 16;
+                if ((hash & 15) == 0) detailMaps[fern][z, x] = Mathf.Max(1, detailMaps[fern][z, x]);
+                if ((hash & 63) == 7) detailMaps[shrub][z, x] = Mathf.Max(1, detailMaps[shrub][z, x]);
+                grassInstances += detailMaps[meadow][z, x] + detailMaps[tuft][z, x];
+            }
+            for (var i = 0; i < detailMaps.Length; i++)
+                data.SetDetailLayer(0, 0, i, detailMaps[i]);
+
+            // Project the same coverage into the terrain basemap. This provides continuously
+            // mipmapped green cover beyond the last blades and retains the rock and path weights.
+            for (var z = 0; z < ah; z++)
+            for (var x = 0; x < aw; x++)
+            {
+                var u = (x + .5f) / aw;
+                var v = (z + .5f) / ah;
+                if (!cover[(int)(v * height), (int)(u * width)]) continue;
+                var available = weights[z, x, floor] + weights[z, x, leaf] + weights[z, x, soil];
+                if (available <= .001f) continue;
+                var patch = Mathf.PerlinNoise(u * 81f + 8.4f, v * 81f + 3.7f);
+                var target = (available + weights[z, x, grass]) * Mathf.Lerp(.48f, .81f, patch);
+                var transfer = Mathf.Clamp(target - weights[z, x, grass], 0f, available);
+                var remaining = 1f - transfer / available;
+                weights[z, x, floor] *= remaining;
+                weights[z, x, leaf] *= remaining;
+                weights[z, x, soil] *= remaining;
+                weights[z, x, grass] += transfer;
+            }
+            data.SetAlphamaps(0, 0, weights);
+            terrain.detailObjectDistance = 54f;
+            terrain.detailObjectDensity = .82f;
+            data.RefreshPrototypes();
+            terrain.Flush();
+            EditorUtility.SetDirty(data);
+            Debug.Log($"RESERVE GROUNDCOVER: {count} covered detail cells, {grassInstances} instanced grass tufts, 54 m mesh range plus terrain basemap.");
+        }
+
         private static float Flat(Vector3 a, Vector3 b) => (new Vector2(a.x - b.x, a.z - b.z)).sqrMagnitude;
 
         private static DetailPrototype Detail(string name, int shape, float minWidth, float maxWidth, float minHeight,

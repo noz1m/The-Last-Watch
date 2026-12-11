@@ -9,7 +9,8 @@ namespace TheLastWatch.Core.Domain
         FenceBreach,
         InjuredAnimal,
         EquipmentFailure,
-        Trespass
+        Trespass,
+        Poaching
     }
 
     public enum IncidentStatus

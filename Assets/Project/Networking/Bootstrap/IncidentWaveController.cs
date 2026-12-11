@@ -14,7 +14,8 @@ namespace TheLastWatch.Networking.Bootstrap
         private static readonly IncidentType[] WaveTypes =
         {
             IncidentType.LostTourist, IncidentType.Fire, IncidentType.Trespass,
-            IncidentType.InjuredAnimal, IncidentType.FenceBreach, IncidentType.EquipmentFailure
+            IncidentType.InjuredAnimal, IncidentType.FenceBreach, IncidentType.EquipmentFailure,
+            IncidentType.Poaching
         };
         // Each tower reports waves only in sectors it can observe, in the stable ReserveSectors order.
         private static readonly string[] NorthSectors = SectorsObservedBy(TowerId.North);

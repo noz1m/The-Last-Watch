@@ -389,8 +389,7 @@ namespace TheLastWatcher.MapGen
             int Index(string name) => Array.FindIndex(types, type => type.prefab.name == name);
             var conifers = new[] { Index("Tree_DemoSpruce"), Index("Tree_Pine"), Index("Tree_OldGrowth") };
             var deciduous = new[] { Index("Tree_Birch"), Index("Tree_Oak") };
-            int sapling = Index("Tree_ReserveSapling");
-            if (conifers.Concat(deciduous).Append(sapling).Any(index => index < 0))
+            if (conifers.Concat(deciduous).Any(index => index < 0))
                 throw new InvalidOperationException("Missing a reserve tree prototype.");
             var materials = types.Select(type => type.prefab)
                 .Concat(data.detailPrototypes.Where(detail => detail.usePrototypeMesh).Select(detail => detail.prototype))
@@ -428,7 +427,7 @@ namespace TheLastWatcher.MapGen
             }
             var size = data.size;
             foreach (var tree in original)
-                if (tree.prototypeIndex != sapling)
+                if (types[tree.prototypeIndex].prefab.name != TheLastWatch.Networking.Bootstrap.ReserveForestRenderer.LegacySaplingName)
                     Reserve(new Vector2(tree.position.x * size.x, tree.position.z * size.z));
 
             var origin = terrain.GetPosition();
@@ -466,7 +465,6 @@ namespace TheLastWatcher.MapGen
 
             var allowed = ReserveVisualUpgrade.TerrainPlantingMask(terrain, false);
             var random = new System.Random(20261201);
-            int shrubs = 0;
             float Roll() => (float)random.NextDouble();
             for (float z = 5f; z < size.z - 7f; z += 5.6f)
             for (float x = 5f; x < size.x - 7f; x += 5.6f)
@@ -488,24 +486,8 @@ namespace TheLastWatcher.MapGen
                 Reserve(p);
             }
 
-            // Short mixed broadleaf clusters obscure ground-level sightlines without another prefab or material.
-            for (float z = 6f; z < size.z - 6f; z += 4.7f)
-            for (float x = 6f; x < size.x - 6f; x += 4.7f)
-            {
-                var p = new Vector2(x + Roll() * 4.7f, z + Roll() * 4.7f);
-                float u = p.x / size.x, v = p.y / size.z;
-                float bank = banks.Distance(u, v);
-                if (bank < 9f || (bank > 53f && DistanceTo(complexes, p) > 140f) ||
-                    !Allowed(allowed, u, v) || DistanceTo(clearings, p) < 22f || InLookout(p) ||
-                    Mathf.PerlinNoise(x * .065f, z * .065f) < .54f || Roll() > .66f) continue;
-                float growth = Mathf.Lerp(.20f, .30f, Roll());
-                instances.Add(new TreeInstance { position = new Vector3(u, 0, v), heightScale = growth * .72f,
-                    widthScale = growth, rotation = Roll() * Mathf.PI * 2, prototypeIndex = deciduous[1],
-                    color = Color.white, lightmapColor = Color.white });
-                shrubs++;
-            }
             data.SetTreeInstances(instances.ToArray(), true);
-            data.RefreshPrototypes();
+            ReserveAdultForest.Replant(terrain);
 
             // Add clumps with the existing terrain detail layers and preserve grass-free access routes.
             var coverMask = ReserveVisualUpgrade.TerrainPlantingMask(terrain, true);
@@ -531,7 +513,7 @@ namespace TheLastWatcher.MapGen
             }
             data.SetDetailLayer(0, 0, 0, grass);
             data.SetDetailLayer(0, 0, 5, ferns);
-            Debug.Log($"VALLEY FOREST: {instances.Count - original.Length - shrubs:N0} new mature trees, {shrubs:N0} broadleaf shrubs, {instances.Count:N0} terrain instances.");
+            Debug.Log($"VALLEY FOREST: {data.treeInstanceCount:N0} terrain trees and rocks after mature planting.");
         }
     }
 }

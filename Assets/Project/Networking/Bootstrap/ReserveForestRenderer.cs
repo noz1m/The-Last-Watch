@@ -11,7 +11,7 @@ namespace TheLastWatch.Networking.Bootstrap
 {
     // Run after the active view and CCTV pose have been selected for this frame.
     [DefaultExecutionOrder(500)]
-    public sealed class ReserveForestRenderer : MonoBehaviour
+    public sealed partial class ReserveForestRenderer : MonoBehaviour
     {
         [SerializeField] private Terrain terrain;
         [SerializeField] private Camera playerView;
@@ -21,23 +21,24 @@ namespace TheLastWatch.Networking.Bootstrap
         [SerializeField] private Mesh distantBroadleaf;
         [SerializeField] private MeshFilter backdrop;
         [SerializeField, Min(0)] private int sceneRendererIndex = 1;
-        [SerializeField, Min(0)] private int additionalTreesStart;
-        [SerializeField] private TextAsset additionalTrees;
-        private const int PackedTreeSize = 6;
-        public int AdditionalTreeCount => additionalTrees ? (int)(additionalTrees.dataSize / PackedTreeSize) : 0;
-
         private const float CellSize = 24f;
         private const float TrunkCellSize = 4f;
-        private const float NearDistance = 48f;
+        private const float MaximumTrunkRadius = 1.05f;
+        private const float NearDistance = 39f;
         private const float MediumDistance = 100f;
-        private const float FarDistance = 570f;
-        private const float BinocularNearDistance = 64f;
+        private const float FarDistance = 1750f;
+        private const float BinocularNearDistance = 55f;
         private const float BinocularMediumDistance = 158f;
-        private const float BinocularFarDistance = 770f;
+        private const float BinocularFarDistance = 2450f;
         private const int BatchSize = 511;
         private const float MinLodScale = .78f;
         private const float MaxLodScale = 1.22f;
         private const int CellsPerLeaf = 6;
+        private const int OcclusionPatchSamples = 32;
+        private const float OcclusionMinDistance = 220f;
+        private float[,] occlusionFloor;
+        private Vector3 occlusionOrigin;
+        private Vector2 occlusionPatchSize;
         private static readonly ProfilerMarker CullAndSubmit = new("Reserve Woodland.CullAndSubmit");
 
         private enum FrustumStatus : byte { Outside, Intersect, Inside }
@@ -125,7 +126,6 @@ namespace TheLastWatch.Networking.Bootstrap
             public Matrix4x4[][] Medium;
             public Matrix4x4[][] Far;
             public Matrix4x4[] Horizon;
-            public ExtraTree[] Extra;
         }
 
         private readonly struct TreeDraw
@@ -133,17 +133,15 @@ namespace TheLastWatch.Networking.Bootstrap
             public readonly Matrix4x4 High;
             public readonly Bounds Bounds;
             public readonly float LodScaleSquared;
-            public readonly int MediumSlot, MediumIndex, FarSlot, FarIndex;
+            public readonly int MediumIndex, FarIndex;
 
             public TreeDraw(Matrix4x4 high, Bounds bounds, float lodScale,
-                int mediumSlot, int mediumIndex, int farSlot, int farIndex)
+                int mediumIndex, int farIndex)
             {
                 High = high;
                 Bounds = bounds;
                 LodScaleSquared = lodScale * lodScale;
-                MediumSlot = mediumSlot;
                 MediumIndex = mediumIndex;
-                FarSlot = farSlot;
                 FarIndex = farIndex;
             }
         }
@@ -182,21 +180,6 @@ namespace TheLastWatch.Networking.Bootstrap
             }
         }
 
-        private readonly struct ExtraTree
-        {
-            public readonly Vector3 Position;
-            public readonly Quaternion Rotation;
-            public readonly float Scale;
-            public Bounds Bounds => new(Position + Vector3.up * (Scale * 8f), Vector3.one * (Scale * 22f));
-
-            public ExtraTree(Vector3 position, float rotation, float scale)
-            {
-                Position = position;
-                Rotation = Quaternion.Euler(0f, rotation, 0f);
-                Scale = scale;
-            }
-        }
-
         private sealed class Batch
         {
             public readonly Matrix4x4[] Matrices = new Matrix4x4[BatchSize];
@@ -217,12 +200,10 @@ namespace TheLastWatch.Networking.Bootstrap
         private Batch[] batches;
         private Batch[] highNoShadowBatches;
         private int stoneIndex;
-        private int saplingIndex;
         private int firstMedium;
-        private int coniferProxy;
-        private int broadleafProxy;
+        private int firstFar;
+        private int horizonBatch;
         private float legacyTreeDistance;
-        private Matrix4x4 saplingToTree, mediumSaplingToTree;
         private bool ownsTerrainRendering;
 
         public int SubmittedBatches { get; private set; }
@@ -237,8 +218,8 @@ namespace TheLastWatch.Networking.Bootstrap
 
         internal bool TrunkBlocks(Vector3 point, float clearance)
         {
-            var minimum = TrunkCell(point.x - clearance - .68f, point.z - clearance - .68f);
-            var maximum = TrunkCell(point.x + clearance + .68f, point.z + clearance + .68f);
+            var minimum = TrunkCell(point.x - clearance - MaximumTrunkRadius, point.z - clearance - MaximumTrunkRadius);
+            var maximum = TrunkCell(point.x + clearance + MaximumTrunkRadius, point.z + clearance + MaximumTrunkRadius);
             var position = new Vector2(point.x, point.z);
             for (int x = minimum.x; x <= maximum.x; x++)
             for (int z = minimum.y; z <= maximum.y; z++)
@@ -850,7 +831,7 @@ namespace TheLastWatch.Networking.Bootstrap
         {
             if (!GetComponent<ReserveViewOptimizer>())
                 gameObject.AddComponent<ReserveViewOptimizer>();
-            if (!SystemInfo.supportsInstancing || !terrain || !distantTree || !distantMaterial) return;
+            if (!SystemInfo.supportsInstancing || !terrain) return;
             if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-legacy-forest") >= 0) return;
             if (cells == null && !BuildCells()) return;
             legacyTreeDistance = terrain.treeDistance;
@@ -868,26 +849,29 @@ namespace TheLastWatch.Networking.Bootstrap
         {
             trunks.Clear();
             var prototypes = terrain.terrainData.treePrototypes;
-            if (prototypes.Length < 2 || !distantMaterial.enableInstancing) return false;
+            if (prototypes.Length < 2) return false;
             stoneIndex = System.Array.FindIndex(prototypes, prototype => prototype.prefab.name == "Rock_Boulder");
             if (stoneIndex < 0) return false;
-            saplingIndex = System.Array.FindIndex(prototypes, prototype => prototype.prefab.name == "Tree_ReserveSapling");
             firstMedium = prototypes.Length;
-            coniferProxy = prototypes.Length * 2;
-            broadleafProxy = coniferProxy + 1;
-            batches = new Batch[prototypes.Length * 2 + 2];
+            firstFar = prototypes.Length * 2;
+            batches = new Batch[prototypes.Length * 3];
+            horizonBatch = -1;
             highNoShadowBatches = new Batch[prototypes.Length];
             var modelToTree = new Matrix4x4[prototypes.Length];
             var mediumToTree = new Matrix4x4[prototypes.Length];
+            var farToTree = new Matrix4x4[prototypes.Length];
+            var speciesBounds = new Bounds[prototypes.Length];
             for (var i = 0; i < prototypes.Length; i++)
             {
                 var prefab = prototypes[i].prefab;
+                if (prefab.name == LegacySaplingName) continue;
                 var lods = prefab.GetComponent<LODGroup>()?.GetLODs();
                 var model = lods != null && lods.Length > 0
                     ? lods[0].renderers[0].GetComponent<MeshFilter>() : prefab.GetComponentInChildren<MeshFilter>();
                 if (!TryBuildBatch(model, out batches[i])) return false;
+                speciesBounds[i] = PrefabTreeBounds(prefab);
                 modelToTree[i] = prefab.transform.worldToLocalMatrix * model.transform.localToWorldMatrix;
-                batches[i].CastsShadows = i != stoneIndex && i != saplingIndex;
+                batches[i].CastsShadows = i != stoneIndex;
                 if (batches[i].CastsShadows)
                 {
                     highNoShadowBatches[i] = new Batch
@@ -899,11 +883,18 @@ namespace TheLastWatch.Networking.Bootstrap
                 }
                 var medium = lods != null && lods.Length > 1 ? lods[1].renderers[0].GetComponent<MeshFilter>() : null;
                 if (TryBuildBatch(medium, out batches[firstMedium + i]))
+                {
                     mediumToTree[i] = prefab.transform.worldToLocalMatrix * medium.transform.localToWorldMatrix;
+                    batches[firstMedium + i].CastsShadows = i != stoneIndex;
+                }
+                if (i == stoneIndex) continue;
+                var far = lods != null && lods.Length > 2 ? lods[2].renderers[0].GetComponent<MeshFilter>() : null;
+                if (TryBuildBatch(far, out batches[firstFar + i]))
+                {
+                    farToTree[i] = prefab.transform.worldToLocalMatrix * far.transform.localToWorldMatrix;
+                    if (horizonBatch < 0 || prefab.name == "Tree_DemoSpruce") horizonBatch = firstFar + i;
+                }
             }
-            batches[coniferProxy] = new Batch { Mesh = distantTree, Materials = new[] { distantMaterial } };
-            batches[broadleafProxy] = new Batch { Mesh = distantBroadleaf ? distantBroadleaf : distantTree,
-                Materials = batches[coniferProxy].Materials };
             foreach (var batch in batches)
             {
                 if (batch == null) continue;
@@ -918,17 +909,12 @@ namespace TheLastWatch.Networking.Bootstrap
                 for (int submesh = 0; submesh < batch.Mesh.subMeshCount; submesh++)
                     batch.TriangleCount += batch.Mesh.GetIndexCount(submesh) / 3;
             }
-            if (saplingIndex >= 0)
-            {
-                saplingToTree = modelToTree[saplingIndex];
-                mediumSaplingToTree = mediumToTree[saplingIndex];
-            }
-
             var data = terrain.terrainData;
             var origin = terrain.GetPosition();
+            BuildOcclusionFloor(data, origin);
+            LoadPlantingMask();
             var tiles = new Dictionary<Vector2Int, (List<TreeDraw>[] trees, List<Matrix4x4>[] medium,
                 List<Matrix4x4>[] far, List<Matrix4x4> horizon, Bounds bounds)>();
-            var extraTiles = new Dictionary<Vector2Int, List<ExtraTree>>();
             static Vector2Int Key(Vector3 position) =>
                 new Vector2Int(Mathf.FloorToInt(position.x / CellSize), Mathf.FloorToInt(position.z / CellSize));
             static int Append(List<Matrix4x4>[] bucket, int index, Matrix4x4 matrix)
@@ -942,45 +928,32 @@ namespace TheLastWatch.Networking.Bootstrap
             {
                 var key = Key(position);
                 if (!tiles.TryGetValue(key, out var tile))
-                    tile = (new List<TreeDraw>[prototypes.Length], new List<Matrix4x4>[prototypes.Length + 2],
-                        new List<Matrix4x4>[2], null, new Bounds(position, Vector3.zero));
+                    tile = (new List<TreeDraw>[prototypes.Length], new List<Matrix4x4>[prototypes.Length],
+                        new List<Matrix4x4>[prototypes.Length], null, new Bounds(position, Vector3.zero));
                 var matrix = Matrix4x4.TRS(position, rotation, scale);
                 if (kind < 0)
                 {
+                    matrix = MatchProxy(position, rotation, batches[horizonBatch].MeshBounds, scale);
                     (tile.horizon ??= new List<Matrix4x4>()).Add(matrix);
-                    tile.bounds.Encapsulate(TransformBounds(batches[coniferProxy].MeshBounds, matrix));
+                    tile.bounds.Encapsulate(TransformBounds(batches[horizonBatch].MeshBounds, matrix));
                 }
                 else
                 {
                     var full = matrix * modelToTree[kind];
                     var bounds = TransformBounds(batches[kind].MeshBounds, full);
-                    var mediumSlot = kind;
                     var mediumIndex = -1;
-                    var farSlot = 0;
                     var farIndex = -1;
-                    if (batches[firstMedium + kind] != null && (kind != saplingIndex || rank % 16 == 0))
+                    if (batches[firstMedium + kind] != null)
                     {
                         var medium = matrix * mediumToTree[kind];
                         mediumIndex = Append(tile.medium, kind, medium);
                         bounds.Encapsulate(TransformBounds(batches[firstMedium + kind].MeshBounds, medium));
                     }
-                    if (kind != stoneIndex && kind != saplingIndex)
+                    if (batches[firstFar + kind] != null)
                     {
-                        var name = prototypes[kind].prefab.name;
-                        farSlot = name == "Tree_Oak" || name == "Tree_Birch" ? 1 : 0;
-                        var proxyBounds = TransformBounds(batches[coniferProxy + farSlot].MeshBounds, matrix);
-                        if (batches[firstMedium + kind] == null)
-                        {
-                            mediumSlot = prototypes.Length + farSlot;
-                            mediumIndex = Append(tile.medium, mediumSlot, matrix);
-                            bounds.Encapsulate(proxyBounds);
-                        }
-                        // A fuller distant canopy keeps forest belts readable from the lookouts.
-                        if (rank % 3 == 0)
-                        {
-                            farIndex = Append(tile.far, farSlot, matrix);
-                            bounds.Encapsulate(proxyBounds);
-                        }
+                        var silhouette = matrix * farToTree[kind];
+                        farIndex = Append(tile.far, kind, silhouette);
+                        bounds.Encapsulate(TransformBounds(batches[firstFar + kind].MeshBounds, silhouette));
                     }
                     // Vary the crossover by size and a stable per-tree offset. Rotating the
                     // camera cannot change this choice, and trees do not switch in tile-sized blocks.
@@ -989,99 +962,42 @@ namespace TheLastWatch.Networking.Bootstrap
                     var lodScale = Mathf.Clamp(.84f + height * .013f + stagger, MinLodScale, MaxLodScale);
                     tile.bounds.Encapsulate(bounds);
                     (tile.trees[kind] ??= new List<TreeDraw>()).Add(new TreeDraw(full, bounds, lodScale,
-                        mediumSlot, mediumIndex, farSlot, farIndex));
+                        mediumIndex, farIndex));
                 }
                 tiles[key] = tile;
             }
 
-            // Reserve ground space before creating matrices. Mature trees get first choice of sites.
-            const float plantingCell = .7f;
-            var columns = Mathf.CeilToInt(data.size.x / plantingCell) + 1;
-            var rows = Mathf.CeilToInt(data.size.z / plantingCell) + 1;
-            var reserved = new bool[columns * rows];
-            var northRoom = GameObject.Find("Prototype-Tower-Room")?.transform;
-            var southRoom = GameObject.Find("South watchtower")?.transform;
-            static bool InTowerSightline(Vector3 position, Transform room)
-            {
-                if (!room) return false;
-                var delta = position - room.position;
-                if (Mathf.Abs(delta.x) > 34f || Mathf.Abs(delta.z) > 34f) return false;
-                return Mathf.Abs(delta.x - delta.z) < 10f && Mathf.Abs(delta.x + delta.z) < 61f;
-            }
-
-            bool ReservePlantingSite(Vector3 position, float spacing, bool keepsSightline)
-            {
-                var local = position - origin;
-                var x = Mathf.Clamp(Mathf.FloorToInt(local.x / plantingCell), 0, columns - 1);
-                var z = Mathf.Clamp(Mathf.FloorToInt(local.z / plantingCell), 0, rows - 1);
-                if (reserved[z * columns + x] ||
-                    (keepsSightline && (InTowerSightline(position, northRoom) || InTowerSightline(position, southRoom)))) return false;
-                var radius = Mathf.CeilToInt(spacing / plantingCell);
-                var limit = spacing * spacing / (plantingCell * plantingCell);
-                for (var dz = Mathf.Max(-radius, -z); dz <= Mathf.Min(radius, rows - 1 - z); dz++)
-                for (var dx = Mathf.Max(-radius, -x); dx <= Mathf.Min(radius, columns - 1 - x); dx++)
-                    if (dx * dx + dz * dz <= limit) reserved[(z + dz) * columns + x + dx] = true;
-                return true;
-            }
-
+            AdultTreeCount = 0;
             var instances = data.treeInstances;
-            for (var pass = 0; pass < 2; pass++)
             for (var rank = 0; rank < instances.Length; rank++)
             {
                 var instance = instances[rank];
-                var sapling = instance.prototypeIndex == saplingIndex;
-                if (sapling != (pass == 1)) continue;
-                var extra = additionalTreesStart > 0 && rank >= additionalTreesStart && instance.prototypeIndex == saplingIndex;
-                // Subsample the new understory before allocating render matrices.
-                if (extra && rank % 4 != 0) continue;
+                var kind = instance.prototypeIndex;
+                if ((uint)kind >= (uint)prototypes.Length || batches[kind] == null) continue;
                 var position = origin + Vector3.Scale(instance.position, data.size);
-                var spacing = sapling ? 1.35f : Mathf.Clamp(instance.widthScale * 4.2f, 3.15f, 6f);
-                if (instance.prototypeIndex != stoneIndex && !ReservePlantingSite(position, spacing, !sapling)) continue;
-                if (!sapling && instance.prototypeIndex != stoneIndex)
+                var isTree = kind != stoneIndex;
+                if (isTree)
                 {
+                    if (!IsLowland(instance.position.x, instance.position.z) ||
+                        speciesBounds[kind].size.y * instance.heightScale < MinimumAdultHeight - .01f) continue;
                     var trunkCell = TrunkCell(position.x, position.z);
                     if (!trunks.TryGetValue(trunkCell, out var nearby))
                         trunks.Add(trunkCell, nearby = new List<(Vector2, float)>(2));
-                    nearby.Add((new Vector2(position.x, position.z), Mathf.Clamp(instance.widthScale * .46f, .20f, .68f)));
+                    nearby.Add((new Vector2(position.x, position.z), Mathf.Clamp(instance.widthScale * .46f, .45f, MaximumTrunkRadius)));
+                    AdultTreeCount++;
                 }
-                Add(position, Quaternion.Euler(0, instance.rotation * Mathf.Rad2Deg, 0),
-                    new Vector3(instance.widthScale, instance.heightScale, instance.widthScale),
-                    instance.prototypeIndex, rank);
-            }
-
-            if (additionalTrees && saplingIndex >= 0)
-            {
-                var packed = additionalTrees.GetData<byte>();
-                var count = packed.Length / PackedTreeSize;
-                for (var i = 0; i < count; i++)
-                {
-                    var offset = i * PackedTreeSize;
-                    var u = (packed[offset] | packed[offset + 1] << 8) / 65535f;
-                    var v = (packed[offset + 2] | packed[offset + 3] << 8) / 65535f;
-                    var scale = Mathf.Lerp(.078f, .212f, packed[offset + 5] / 255f);
-                    var position = origin + new Vector3(u * data.size.x, 0f, v * data.size.z);
-                    if (!ReservePlantingSite(position, 1.35f, false)) continue;
-                    position.y += data.GetInterpolatedHeight(u, v);
-                    var rotation = packed[offset + 4] * (360f / 256f);
-                    var key = Key(position);
-                    if (!extraTiles.TryGetValue(key, out var items))
-                        extraTiles.Add(key, items = new List<ExtraTree>());
-                    var tree = new ExtraTree(position, rotation, scale);
-                    items.Add(tree);
-                    var envelope = tree.Bounds;
-                    if (!tiles.TryGetValue(key, out var tile))
-                        tile = (new List<TreeDraw>[prototypes.Length], new List<Matrix4x4>[prototypes.Length + 2],
-                            new List<Matrix4x4>[2], null, envelope);
-                    tile.bounds.Encapsulate(envelope);
-                    tiles[key] = tile;
-                }
+                var tiltX = isTree ? Mathf.Sin(rank * 1.73f) * 2f : 0f;
+                var tiltZ = isTree ? Mathf.Cos(rank * 2.37f) * 2f : 0f;
+                Add(position, Quaternion.Euler(tiltX, instance.rotation * Mathf.Rad2Deg, tiltZ),
+                    new Vector3(instance.widthScale, instance.heightScale, instance.widthScale), kind, rank);
             }
 
             // Sample only the land faces of the existing visual horizon and leave its coastline open.
             var horizon = backdrop ? backdrop.sharedMesh : null;
-            if (horizon && horizon.isReadable)
+            if (horizonBatch >= 0 && horizon && horizon.isReadable)
             {
                 var random = new System.Random(4510);
+                var horizonStems = new Dictionary<Vector2Int, List<Vector2>>();
                 var vertices = horizon.vertices;
                 var indices = horizon.GetTriangles(0);
                 for (var i = 0; i < indices.Length; i += 3)
@@ -1092,7 +1008,7 @@ namespace TheLastWatch.Networking.Bootstrap
                     var middle = (a + b + c) / 3f - origin;
                     if (middle.x < -370f || middle.x > data.size.x + 370f || middle.z < -370f || middle.z > data.size.z + 370f)
                         continue;
-                    if (Vector3.Angle(Vector3.Cross(b - a, c - a), Vector3.up) > 37f) continue;
+                    if (Vector3.Angle(Vector3.Cross(b - a, c - a), Vector3.up) > TreeSlopeLimit) continue;
                     var count = Mathf.Min(48, Mathf.RoundToInt(Vector3.Cross(b - a, c - a).magnitude / 170f));
                     for (var sample = 0; sample < count; sample++)
                     {
@@ -1100,8 +1016,13 @@ namespace TheLastWatch.Networking.Bootstrap
                         var v = (float)random.NextDouble();
                         if (u + v > 1f) { u = 1f - u; v = 1f - v; }
                         var position = a + (b - a) * u + (c - a) * v;
-                        Add(position, Quaternion.Euler(0, (float)random.NextDouble() * 360f, 0),
-                            Vector3.one * Mathf.Lerp(.74f, 1.35f, (float)random.NextDouble()), -1, 0);
+                        var local = position - origin;
+                        if (local.y > TreeLineHeight ||
+                            (local.x >= 0f && local.x <= data.size.x && local.z >= 0f && local.z <= data.size.z) ||
+                            TrunkBlocks(position, 4.5f) || !ReserveHorizonStem(position, horizonStems)) continue;
+                        var age = (float)random.NextDouble();
+                        Add(position - Vector3.up * .4f, Quaternion.Euler(0, (float)random.NextDouble() * 360f, 0),
+                            new Vector3(Mathf.Lerp(6f, 10f, age), Mathf.Lerp(18f, 28f, age), Mathf.Lerp(6f, 10f, age)), -1, 0);
                     }
                 }
             }
@@ -1111,13 +1032,13 @@ namespace TheLastWatch.Networking.Bootstrap
                 Trees = Freeze(pair.Value.trees),
                 Medium = Freeze(pair.Value.medium),
                 Far = Freeze(pair.Value.far),
-                Horizon = pair.Value.horizon?.ToArray() ?? System.Array.Empty<Matrix4x4>(),
-                Extra = extraTiles.TryGetValue(pair.Key, out var items) ? items.ToArray() : System.Array.Empty<ExtraTree>()
+                Horizon = pair.Value.horizon?.ToArray() ?? System.Array.Empty<Matrix4x4>()
             }).ToArray();
             var nodes = new List<CullNode>();
             if (cells.Length != 0) BuildCullTree(nodes, 0, cells.Length);
             cullTree = nodes.ToArray();
-            return true;
+            Debug.Log($"RESERVE ADULT FOREST: {AdultTreeCount} terrain trees, {cells.Sum(cell => cell.Horizon.Length)} horizon silhouettes.");
+            return cullTree.Length != 0;
         }
 
         private static bool TryBuildBatch(MeshFilter filter, out Batch batch)
@@ -1170,7 +1091,7 @@ namespace TheLastWatch.Networking.Bootstrap
                 for (var side = 0; side < 6; side++)
                 {
                     camera.transform.SetPositionAndRotation(eye, Quaternion.Euler(4f, side * 60f, 0f));
-                    DrawCamera(camera, NearDistance, MediumDistance, 220f, true, renderRequest: true);
+                    DrawCamera(camera, NearDistance, MediumDistance, 440f, true, renderRequest: true);
                     RenderPipeline.SubmitRenderRequest(camera, request);
                 }
                 Debug.Log($"RESERVE RENDER WARMUP 6 views in {(Time.realtimeSinceStartupAsDouble - start) * 1000d:F0} ms");
@@ -1238,8 +1159,10 @@ namespace TheLastWatch.Networking.Bootstrap
             // The same resident data is available in every direction. There is no streaming on a turn.
             GeometryUtility.CalculateFrustumPlanes(camera, frustum);
             fastFrustum.Update(frustum);
-            var shadowDistance = GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp
-                ? urp.shadowDistance : QualitySettings.shadowDistance;
+            var shadowDistance = camera.GetUniversalAdditionalCameraData().renderShadows
+                ? GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp
+                    ? urp.shadowDistance : QualitySettings.shadowDistance
+                : 0f;
             var view = new ForestView(camera, near, medium, Mathf.Min(limit, camera.farClipPlane), shadowDistance, player);
             VisitNode(0, view, false);
             for (var i = 0; i < batches.Length; i++)
@@ -1251,7 +1174,8 @@ namespace TheLastWatch.Networking.Bootstrap
         private void VisitNode(int index, in ForestView view, bool parentInside)
         {
             ref readonly var node = ref cullTree[index];
-            if (node.Bounds.SqrDistance(view.Eye) > view.LimitSquared) return;
+            var nearest = node.Bounds.SqrDistance(view.Eye);
+            if (nearest > view.LimitSquared) return;
             bool inside = parentInside;
             if (!inside)
             {
@@ -1259,6 +1183,8 @@ namespace TheLastWatch.Networking.Bootstrap
                 if (status == FrustumStatus.Outside) return;
                 inside = status == FrustumStatus.Inside;
             }
+            if (nearest >= OcclusionMinDistance * OcclusionMinDistance && IsBehindTerrain(node.Bounds, view.Eye))
+                return;
             if (node.Left >= 0)
             {
                 VisitNode(node.Left, view, inside);
@@ -1268,6 +1194,78 @@ namespace TheLastWatch.Networking.Bootstrap
 
             for (var i = node.Start; i < node.Start + node.Count; i++)
                 DrawCell(cells[i], view, inside);
+        }
+
+        private void BuildOcclusionFloor(TerrainData data, Vector3 origin)
+        {
+            var resolution = data.heightmapResolution;
+            var intervals = resolution - 1;
+            if (intervals < OcclusionPatchSamples || intervals % OcclusionPatchSamples != 0 ||
+                data.holesResolution != intervals) return;
+
+            var patches = intervals / OcclusionPatchSamples;
+            var heights = data.GetHeights(0, 0, resolution, resolution);
+            var holes = data.GetHoles(0, 0, intervals, intervals);
+            occlusionFloor = new float[patches, patches];
+            occlusionOrigin = origin;
+            occlusionPatchSize = new Vector2(data.size.x / patches, data.size.z / patches);
+            for (var z = 0; z < patches; z++)
+            for (var x = 0; x < patches; x++)
+            {
+                var firstZ = z * OcclusionPatchSamples;
+                var firstX = x * OcclusionPatchSamples;
+                var lastZ = firstZ + OcclusionPatchSamples;
+                var lastX = firstX + OcclusionPatchSamples;
+                var minimum = float.PositiveInfinity;
+                for (var row = firstZ; row <= lastZ; row++)
+                for (var column = firstX; column <= lastX; column++)
+                {
+                    minimum = Mathf.Min(minimum, heights[row, column]);
+                    if (row < lastZ && column < lastX && !holes[row, column])
+                        minimum = float.NegativeInfinity;
+                }
+                // Leave margin for terrain LOD interpolation and the lower edge of fog cards.
+                occlusionFloor[z, x] = origin.y + minimum * data.size.y - 4f;
+            }
+        }
+
+        private bool IsBehindTerrain(Bounds bounds, Vector3 eye)
+        {
+            if (occlusionFloor == null) return false;
+            var min = bounds.min;
+            var max = bounds.max;
+            var alongX = Mathf.Abs(bounds.center.x - eye.x) >= Mathf.Abs(bounds.center.z - eye.z);
+            var start = alongX ? eye.x : eye.z;
+            var low = alongX ? min.x : min.z;
+            var high = alongX ? max.x : max.z;
+            if (start >= low && start <= high) return false;
+
+            // At an intervening vertical plane, bound every ray from the eye to the box.
+            var near = (start < low ? low : high) - start;
+            var far = (start < low ? high : low) - start;
+            var section = near * .65f;
+            var t0 = section / far;
+            var t1 = section / near;
+            var side = alongX ? eye.z : eye.x;
+            var lowDelta = (alongX ? min.z : min.x) - side;
+            var highDelta = (alongX ? max.z : max.x) - side;
+            var sideMin = side + Mathf.Min(lowDelta * t0, lowDelta * t1);
+            var sideMax = side + Mathf.Max(highDelta * t0, highDelta * t1);
+            var roof = eye.y + (max.y - eye.y) * (max.y >= eye.y ? t1 : t0);
+
+            var axisOrigin = alongX ? occlusionOrigin.x : occlusionOrigin.z;
+            var sideOrigin = alongX ? occlusionOrigin.z : occlusionOrigin.x;
+            var axisSize = alongX ? occlusionPatchSize.x : occlusionPatchSize.y;
+            var sideSize = alongX ? occlusionPatchSize.y : occlusionPatchSize.x;
+            var axisIndex = Mathf.FloorToInt((start + section - axisOrigin) / axisSize);
+            var first = Mathf.FloorToInt((sideMin - sideOrigin) / sideSize);
+            var last = Mathf.FloorToInt((sideMax - sideOrigin) / sideSize);
+            var count = occlusionFloor.GetLength(0);
+            if (axisIndex < 0 || axisIndex >= count || first < 0 || last >= count) return false;
+            for (var i = first; i <= last; i++)
+                if ((alongX ? occlusionFloor[i, axisIndex] : occlusionFloor[axisIndex, i]) <= roof)
+                    return false;
+            return true;
         }
 
         private void DrawCell(Cell cell, in ForestView view, bool parentInside)
@@ -1282,14 +1280,11 @@ namespace TheLastWatch.Networking.Bootstrap
                 if (status == FrustumStatus.Outside) return;
                 inside = status == FrustumStatus.Inside;
             }
-            if (nearest < 49f * 49f && cell.Extra.Length != 0)
-                DrawExtraTrees(view.Camera, cell, view.Eye, view.IsPlayer, inside);
-
-            Queue(view.Camera, batches[coniferProxy], cell.Bounds, cell.Horizon);
+            if (horizonBatch >= 0) Queue(view.Camera, batches[horizonBatch], cell.Bounds, cell.Horizon);
             if (nearest >= view.MediumSquared * MaxLodScale * MaxLodScale)
             {
-                Queue(view.Camera, batches[coniferProxy], cell.Bounds, cell.Far[0]);
-                Queue(view.Camera, batches[broadleafProxy], cell.Bounds, cell.Far[1]);
+                for (var i = 0; i < cell.Far.Length; i++)
+                    Queue(view.Camera, batches[firstFar + i], cell.Bounds, cell.Far[i]);
                 return;
             }
 
@@ -1314,8 +1309,7 @@ namespace TheLastWatch.Networking.Bootstrap
         private void DrawTree(Cell cell, int kind, in TreeDraw tree, in ForestView view, bool cellInside)
         {
             var distance = (tree.Bounds.center - view.Eye).sqrMagnitude;
-            var near = kind == saplingIndex ? Mathf.Min(view.NearSquared, 25f * 25f) : view.NearSquared;
-            var useHigh = distance < near * tree.LodScaleSquared;
+            var useHigh = distance < view.NearSquared * tree.LodScaleSquared;
             if (!cellInside && !fastFrustum.Intersects(tree.Bounds))
             {
                 if (view.IsPlayer && useHigh) OffscreenHighDetailInstances++;
@@ -1332,40 +1326,12 @@ namespace TheLastWatch.Networking.Bootstrap
             else if (distance < view.MediumSquared * tree.LodScaleSquared)
             {
                 if (tree.MediumIndex >= 0)
-                    AppendVisible(view.Camera, batches[firstMedium + tree.MediumSlot], tree.Bounds,
-                        cell.Medium[tree.MediumSlot][tree.MediumIndex]);
+                    AppendVisible(view.Camera, batches[firstMedium + kind], tree.Bounds,
+                        cell.Medium[kind][tree.MediumIndex]);
             }
             else if (tree.FarIndex >= 0)
-                AppendVisible(view.Camera, batches[coniferProxy + tree.FarSlot], tree.Bounds,
-                    cell.Far[tree.FarSlot][tree.FarIndex]);
-        }
-
-        private void DrawExtraTrees(Camera camera, Cell cell, Vector3 eye, bool player, bool cellInside)
-        {
-            var trees = cell.Extra;
-            var high = batches[saplingIndex];
-            var medium = batches[firstMedium + saplingIndex];
-            var near = player ? 22f : 12f;
-            var far = player ? 49f : 28f;
-            var distanceToCell = cell.Bounds.SqrDistance(eye);
-            var denseSquared = near * near;
-            var thinSquared = player ? 34f * 34f : 20f * 20f;
-            var farSquared = far * far;
-            var step = distanceToCell >= thinSquared ? 32 : distanceToCell >= denseSquared ? 4 : 1;
-            for (var index = 0; index < trees.Length; index += step)
-            {
-                var tree = trees[index];
-                var distance = (tree.Position - eye).sqrMagnitude;
-                if (distance >= farSquared || (distance >= thinSquared && index % 32 != 0) ||
-                    (distance >= denseSquared && index % 4 != 0)) continue;
-                var detail = distance < 12f * 12f || medium == null;
-                var bounds = tree.Bounds;
-                if (!cellInside && !fastFrustum.Intersects(bounds)) continue;
-                var scale = new Vector3(tree.Scale * .83f, tree.Scale, tree.Scale * .83f);
-                var matrix = Matrix4x4.TRS(tree.Position, tree.Rotation, scale);
-                AppendVisible(camera, detail ? high : medium, bounds, matrix * (detail ? saplingToTree : mediumSaplingToTree));
-                if (detail && player) VisibleHighDetailInstances++;
-            }
+                AppendVisible(view.Camera, batches[firstFar + kind], tree.Bounds,
+                    cell.Far[kind][tree.FarIndex]);
         }
 
         private void AppendVisible(Camera camera, Batch batch, Bounds bounds, Matrix4x4 matrix)
@@ -1400,7 +1366,7 @@ namespace TheLastWatch.Networking.Bootstrap
                 var parameters = new RenderParams(batch.Materials[submesh]) {
                     camera = camera, worldBounds = batch.Bounds,
                     shadowCastingMode = batch.CastsShadows && camera != securityView ? ShadowCastingMode.On : ShadowCastingMode.Off,
-                    receiveShadows = camera != securityView && batch != batches[coniferProxy] && batch != batches[broadleafProxy],
+                    receiveShadows = camera != securityView,
                     lightProbeUsage = LightProbeUsage.Off
                 };
                 Graphics.RenderMeshInstanced(parameters, batch.Mesh, submesh, batch.Matrices, batch.Count);

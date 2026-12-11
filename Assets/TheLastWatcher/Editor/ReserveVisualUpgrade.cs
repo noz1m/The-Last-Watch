@@ -13,7 +13,6 @@ namespace TheLastWatcher.MapGen
     public static class ReserveVisualUpgrade
     {
         private const string Generated = "Assets/TheLastWatcher/Generated/";
-        private const string SaplingName = "Tree_ReserveSapling";
         private const int DetailResolution = 1024;
 
         public static void Apply()
@@ -25,8 +24,7 @@ namespace TheLastWatcher.MapGen
             GroundCamps(terrain, camps);
             UpgradeProps(camps);
             PaintGrass(terrain, TerrainPlantingMask(terrain, true));
-            var mask = TerrainPlantingMask(terrain, false);
-            UpgradeForest(terrain, mask, camps);
+            UpgradeForest(terrain);
             var sun = ReserveForestArt.ConfigureLighting();
             sun.transform.rotation = Quaternion.Euler(38f, 128f, 0);
             sun.color = new Color(1f, .92f, .81f);
@@ -47,133 +45,6 @@ namespace TheLastWatcher.MapGen
             EditorSceneManager.MarkSceneDirty(scene);
             if (!EditorSceneManager.SaveScene(scene)) throw new InvalidOperationException("Could not save reserve.");
             AssetDatabase.SaveAssets();
-        }
-
-        public static void QuadrupleTreePopulation()
-        {
-            var scene = EditorSceneManager.OpenScene("Assets/Scenes/LastWatchPrototype.unity");
-            var terrain = Object.FindAnyObjectByType<Terrain>();
-            var data = terrain.terrainData;
-            var prototypes = data.treePrototypes;
-            var sapling = Array.FindIndex(prototypes, p => p.prefab.name == "Tree_ReserveSapling");
-            var stone = Array.FindIndex(prototypes, p => p.prefab.name == "Rock_Boulder");
-            var renderer = new SerializedObject(terrain.GetComponent<ReserveForestRenderer>());
-            var boundary = renderer.FindProperty("additionalTreesStart");
-            if (boundary.intValue > 0 || renderer.FindProperty("additionalTrees").objectReferenceValue) throw new InvalidOperationException("The fourfold forest is already installed.");
-            if (sapling < 0 || stone < 0) throw new InvalidOperationException("Missing reserve tree prototypes.");
-
-            var original = data.treeInstances;
-            var previousCount = original.Count(tree => tree.prototypeIndex != stone);
-            var total = checked(previousCount * 4);
-            var expanded = new TreeInstance[original.Length + total - previousCount];
-            Array.Copy(original, expanded, original.Length);
-            var allowed = TerrainPlantingMask(terrain, false);
-            var size = data.size;
-            var origin = terrain.GetPosition();
-            var sites = GameObject.Find("Campsites").transform.Cast<Transform>()
-                .Append(GameObject.Find("CentralHub").transform).Select(site => site.position - origin).ToArray();
-            const float spacing = .58f;
-            var columns = Mathf.CeilToInt(size.x / spacing);
-            var occupancy = new System.Collections.BitArray(columns * Mathf.CeilToInt(size.z / spacing));
-            int Cell(float x, float z) => (int)(z / spacing) * columns + (int)(x / spacing);
-            foreach (var tree in original)
-                occupancy[Cell(Mathf.Min(tree.position.x * size.x, size.x - .001f),
-                    Mathf.Min(tree.position.z * size.z, size.z - .001f))] = true;
-
-            var random = new System.Random(19579);
-            float Random() => (float)random.NextDouble();
-            var next = original.Length;
-            for (var pass = 0; pass < 5 && next < expanded.Length; pass++)
-            {
-                foreach (var tree in original)
-                {
-                    if (next >= expanded.Length) break;
-                    if (tree.prototypeIndex != sapling) continue;
-                    var planted = 0;
-                    for (var attempt = 0; attempt < 32 && planted < 3 && next < expanded.Length; attempt++)
-                    {
-                        var angle = Random() * 2f * Mathf.PI;
-                        var radius = Mathf.Lerp(.72f, 5f + pass * 3f, Random());
-                        var x = tree.position.x * size.x + Mathf.Cos(angle) * radius;
-                        var z = tree.position.z * size.z + Mathf.Sin(angle) * radius;
-                        var u = x / size.x;
-                        var v = z / size.z;
-                        if (u <= 0 || u >= 1 || v <= 0 || v >= 1 ||
-                            !allowed[(int)(v * DetailResolution), (int)(u * DetailResolution)]) continue;
-                        var cell = Cell(x, z);
-                        if (occupancy[cell]) continue;
-                        var inClearing = false;
-                        foreach (var site in sites)
-                        {
-                            var dx = x - site.x;
-                            var dz = z - site.z;
-                            if (dx * dx + dz * dz >= 29f * 29f) continue;
-                            inClearing = true;
-                            break;
-                        }
-                        if (inClearing) continue;
-                        occupancy[cell] = true;
-                        expanded[next++] = new TreeInstance
-                        {
-                            position = new Vector3(u, data.GetInterpolatedHeight(u, v) / size.y, v),
-                            widthScale = tree.widthScale,
-                            heightScale = tree.heightScale,
-                            rotation = angle,
-                            color = tree.color,
-                            lightmapColor = tree.lightmapColor,
-                            prototypeIndex = sapling
-                        };
-                        planted++;
-                    }
-                }
-            }
-            if (next != expanded.Length)
-                throw new InvalidOperationException($"Only {next - original.Length:N0} new planting locations fit.");
-            StoreAdditionalTrees(renderer, expanded, original.Length);
-            renderer.ApplyModifiedPropertiesWithoutUndo();
-            EditorUtility.SetDirty(data);
-            EditorSceneManager.MarkSceneDirty(scene);
-            if (!EditorSceneManager.SaveScene(scene)) throw new InvalidOperationException("Could not save the larger forest.");
-            AssetDatabase.SaveAssets();
-            Debug.Log($"RESERVE FOREST: {previousCount:N0} existing trees, {total - previousCount:N0} new spruce, {total:N0} total.");
-        }
-
-        public static void MigrateExpandedTrees()
-        {
-            var scene = EditorSceneManager.OpenScene("Assets/Scenes/LastWatchPrototype.unity");
-            var terrain = Object.FindAnyObjectByType<Terrain>();
-            var renderer = new SerializedObject(terrain.GetComponent<ReserveForestRenderer>());
-            var data = terrain.terrainData;
-            var original = data.treeInstances;
-            var boundary = renderer.FindProperty("additionalTreesStart").intValue;
-            if (boundary <= 0 || boundary >= original.Length) throw new InvalidOperationException("No expanded trees to migrate.");
-            StoreAdditionalTrees(renderer, original, boundary);
-            Array.Resize(ref original, boundary);
-            data.SetTreeInstances(original, false);
-            EditorUtility.SetDirty(data);
-            EditorSceneManager.MarkSceneDirty(scene);
-            if (!EditorSceneManager.SaveScene(scene)) throw new InvalidOperationException("Could not save packed forest.");
-            AssetDatabase.SaveAssets();
-        }
-
-        private static void StoreAdditionalTrees(SerializedObject renderer, TreeInstance[] trees, int first)
-        {
-            const string path = Generated + "Terrain/Reserve_AdditionalSpruce.bytes";
-            using (var output = new System.IO.BinaryWriter(System.IO.File.Create(path)))
-            {
-                for (var i = first; i < trees.Length; i++)
-                {
-                    var tree = trees[i];
-                    output.Write((ushort)Mathf.RoundToInt(tree.position.x * 65535f));
-                    output.Write((ushort)Mathf.RoundToInt(tree.position.z * 65535f));
-                    output.Write((byte)Mathf.RoundToInt(tree.rotation * (255f / (2f * Mathf.PI))));
-                    output.Write((byte)Mathf.RoundToInt(Mathf.InverseLerp(.078f, .212f, tree.heightScale) * 255f));
-                }
-            }
-            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
-            renderer.FindProperty("additionalTrees").objectReferenceValue = AssetDatabase.LoadAssetAtPath<TextAsset>(path);
-            renderer.FindProperty("additionalTreesStart").intValue = 0;
-            renderer.ApplyModifiedPropertiesWithoutUndo();
         }
 
         public static void ApplyMeadowAndTreeSpacing()
@@ -552,11 +423,10 @@ namespace TheLastWatcher.MapGen
             Debug.Log($"RESERVE COVER: {counts[0].Cast<int>().Sum():N0} grass placements, 46 m detail range.");
         }
 
-        private static void UpgradeForest(Terrain terrain, bool[,] allowed, Transform camps)
+        private static void UpgradeForest(Terrain terrain)
         {
             var data = terrain.terrainData;
-            var prototypes = data.treePrototypes.Where(p => p.prefab.name != SaplingName).ToArray();
-            var original = data.treeInstances.Where(tree => tree.prototypeIndex < prototypes.Length).ToArray();
+            var prototypes = data.treePrototypes.Where(p => p.prefab.name != ReserveForestRenderer.LegacySaplingName).ToArray();
             var atlas = ReserveSurfaceTextures.Canopy();
             var bark = LWAssets.Mat("Reserve_ReferenceBark", new Color(.39f,.30f,.23f), .14f);
             bark.mainTexture = ReserveSurfaceTextures.Bark();
@@ -592,76 +462,14 @@ namespace TheLastWatcher.MapGen
                 finally { PrefabUtility.UnloadPrefabContents(root); }
             }
 
-            var young = new GameObject(SaplingName);
-            var lodGroup = young.AddComponent<LODGroup>();
-            var youngLods = new LOD[3];
-            for (var i = 0; i < youngLods.Length; i++)
-            {
-                var child = new GameObject("LOD" + i, typeof(MeshFilter), typeof(MeshRenderer));
-                child.transform.SetParent(young.transform, false);
-                child.GetComponent<MeshFilter>().sharedMesh = distant;
-                var part = child.GetComponent<MeshRenderer>();
-                part.sharedMaterial = foliage;
-                part.shadowCastingMode = ShadowCastingMode.Off;
-                youngLods[i] = new LOD(i == 0 ? .19f : i == 1 ? .07f : .018f, new Renderer[] { part });
-            }
-            lodGroup.SetLODs(youngLods);
-            lodGroup.RecalculateBounds();
-            var prefab = PrefabUtility.SaveAsPrefabAsset(young, Generated + "Prefabs/" + SaplingName + ".prefab");
-            Object.DestroyImmediate(young);
-            data.treePrototypes = prototypes.Append(new TreePrototype { prefab = prefab }).ToArray();
-
             var renderer = new SerializedObject(terrain.GetComponent<ReserveForestRenderer>());
             var priorMaterial = (Material)renderer.FindProperty("distantMaterial").objectReferenceValue;
             renderer.FindProperty("distantTree").objectReferenceValue = distant;
-            renderer.FindProperty("additionalTreesStart").intValue = 0;
-            renderer.FindProperty("additionalTrees").objectReferenceValue = null;
             // The existing horizon broadleaves share this material.
             ReserveSurfaceTextures.ConfigureFoliage(priorMaterial, atlas);
             renderer.ApplyModifiedPropertiesWithoutUndo();
 
-            var baseline = original.Where(tree => prototypes[tree.prototypeIndex].prefab.name != "Rock_Boulder").ToArray();
-            var target = baseline.Length * 7;
-            var populated = new List<TreeInstance>(original.Length + target);
-            populated.AddRange(original);
-            var random = new System.Random(86163);
-            var size = data.size;
-            var origin = terrain.GetPosition();
-            var clearing = camps.Cast<Transform>().Select(camp => camp.position - origin)
-                .Append(GameObject.Find("CentralHub").transform.position - origin).ToArray();
-            var occupied = new HashSet<Vector2Int>();
-            Vector2Int Cell(float x, float z) => new Vector2Int(Mathf.FloorToInt(x / .76f), Mathf.FloorToInt(z / .76f));
-            foreach (var tree in original) occupied.Add(Cell(tree.position.x * size.x, tree.position.z * size.z));
-            var next = 0;
-            for (var pass = 0; next < target && pass < 4; pass++)
-            foreach (var tree in baseline)
-            {
-                if (next >= target) break;
-                var planted = 0;
-                for (var trial = 0; trial < 38 && planted < 7 && next < target; trial++)
-                {
-                    var radius = Mathf.Lerp(1.35f, 5.8f + 3f * pass, (float)random.NextDouble());
-                    var angle = (float)random.NextDouble() * Mathf.PI * 2f;
-                    var x = tree.position.x * size.x + Mathf.Cos(angle) * radius;
-                    var z = tree.position.z * size.z + Mathf.Sin(angle) * radius;
-                    var u = x / size.x;
-                    var v = z / size.z;
-                    if (u <= 0 || u >= 1 || v <= 0 || v >= 1 ||
-                        !allowed[(int)(v * DetailResolution),(int)(u * DetailResolution)]) continue;
-                    if (clearing.Any(site => (site.x-x)*(site.x-x) + (site.z-z)*(site.z-z) < 29f * 29f)) continue;
-                    if (!occupied.Add(Cell(x,z))) continue;
-                    var growth = Mathf.Lerp(.078f,.212f,(float)random.NextDouble());
-                    populated.Add(new TreeInstance { position = new Vector3(u, data.GetInterpolatedHeight(u,v) / size.y, v),
-                        heightScale = growth, widthScale = growth * .83f, rotation = angle,
-                        color = Color.white, lightmapColor = Color.white, prototypeIndex = prototypes.Length });
-                    next++;
-                    planted++;
-                }
-            }
-            if (next != target) throw new InvalidOperationException($"Could only distribute {next} of {target} saplings.");
-            data.SetTreeInstances(populated.ToArray(), false);
-            data.RefreshPrototypes();
-            Debug.Log($"RESERVE FOREST: {baseline.Length:N0} original trees + {next:N0} saplings = {baseline.Length + next:N0} trees (8×).");
+            ReserveAdultForest.Replant(terrain);
         }
 
         private static void UpgradeProps(Transform camps)

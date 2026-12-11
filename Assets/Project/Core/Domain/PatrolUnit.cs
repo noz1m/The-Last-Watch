@@ -14,7 +14,8 @@ namespace TheLastWatch.Core.Domain
         SearchAndRescue,
         Maintenance,
         FireCrew,
-        WildlifeSpecialist
+        WildlifeSpecialist,
+        Hunter
     }
 
     public enum PatrolUnitStatus

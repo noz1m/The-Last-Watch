@@ -22,6 +22,8 @@ namespace TheLastWatch.Networking.Bootstrap
         {
             var canvas = GetComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 32760;
+            DontDestroyOnLoad(gameObject);
             var scaler = GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1280, 720);
@@ -34,7 +36,17 @@ namespace TheLastWatch.Networking.Bootstrap
             yield return null;
             yield return null;
             Debug.Log($"Reserve startup screen ready at {Time.realtimeSinceStartupAsDouble:F2} s");
+            yield return ReservePipelineWarmup.WarmBeforeReserve();
             yield return SceneManager.LoadSceneAsync(ReserveScene, LoadSceneMode.Single);
+            yield return null;
+            var args = System.Environment.GetCommandLineArgs();
+            if (System.Array.IndexOf(args, "-forest-no-warmup") < 0 &&
+                System.Array.IndexOf(args, "-forest-warmup") < 0)
+            {
+                var forest = FindAnyObjectByType<ReserveForestRenderer>();
+                if (forest) forest.WarmupForest();
+            }
+            Destroy(gameObject);
         }
     }
 }

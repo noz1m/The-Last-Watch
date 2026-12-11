@@ -116,6 +116,7 @@ namespace TheLastWatch.Networking.Bootstrap
             roster.Add(new PatrolUnit(prefix + "-maintenance-01", tower, PatrolUnitType.Maintenance));
             roster.Add(new PatrolUnit(prefix + "-search-01", tower, PatrolUnitType.SearchAndRescue));
             roster.Add(new PatrolUnit(prefix + "-wildlife-01", tower, PatrolUnitType.WildlifeSpecialist));
+            roster.Add(new PatrolUnit(prefix + "-hunter-01", tower, PatrolUnitType.Hunter));
         }
     }
 }

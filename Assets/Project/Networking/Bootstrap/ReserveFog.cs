@@ -47,7 +47,7 @@ namespace TheLastWatch.Networking.Bootstrap
             IsFogRequested = false;
         }
 
-        internal void Toggle() => IsFogRequested = !IsFogRequested;
+        public void Toggle() => IsFogRequested = !IsFogRequested;
 
         private void LateUpdate()
         {

@@ -140,9 +140,13 @@ namespace TheLastWatch.Networking.Bootstrap
         internal const int SelectedFeedHeight = 720;
 
         private bool northPowered = true, southPowered = true;
+        private bool thermalMode;
+        private Button thermalButton;
+        private static readonly Color ThermalTint = new Color32(142, 255, 198, 255);
         private bool powered => HasCameraAccess ? northPowered : southPowered;
         public bool HasCameraAccess => !stations || stations.ActiveTower == TowerId.North;
         public bool CamerasPowered => powered;
+        public bool ThermalMode => thermalMode && HasCameraAccess;
         public int ChannelCount => channels.Length;
         public int ActiveChannel { get; private set; }
         public bool IsTowerPanelOpen => towerPanel && towerPanel.activeInHierarchy;
@@ -366,6 +370,12 @@ namespace TheLastWatch.Networking.Bootstrap
             OperationsUi.Caption(closeButton, "Панорама башни");
             PositionFooterButton(nextButton, -194, 112);
             PositionFooterButton(closeButton, -10, 174);
+            thermalButton = OperationsUi.Button(footer, "Тепловизор", new Rect(0, 0, 136, 40), ToggleThermalMode);
+            thermalButton.gameObject.name = "Thermal CCTV-Button";
+            var thermalRect = (RectTransform)thermalButton.transform;
+            thermalRect.anchorMin = thermalRect.anchorMax = thermalRect.pivot = Vector2.one;
+            PositionFooterButton(thermalButton, -314, 136);
+            RefreshThermalVisuals();
 
             BuildTowerScreen(monitor);
             ShowReserveScreen();
@@ -631,7 +641,7 @@ namespace TheLastWatch.Networking.Bootstrap
             image.enabled = powered;
             var hdReady = selectedFeedChannel == channel;
             image.texture = powered ? (hdReady || !feedRendered[channel] ? selectedFeed : feeds[channel]) : null;
-            image.color = hdReady || feedRendered[channel] ? Color.white : Color.black;
+            image.color = hdReady || feedRendered[channel] ? FeedTint() : Color.black;
             if (IsTowerPanelOpen)
             {
                 RefreshCaptions();
@@ -699,7 +709,13 @@ namespace TheLastWatch.Networking.Bootstrap
                 if (!image) continue;
                 image.enabled = powered && HasCameraAccess;
                 image.texture = image.enabled ? feeds[i] : null;
+                var strip = image.transform.parent && image.transform.parent.parent
+                    ? image.transform.parent.parent.Find("Channel strip/Channel")?.GetComponent<Text>()
+                    : null;
+                if (strip) strip.text = $"{i + 1:00} · {ChannelName(i)}";
             }
+            if (!HasCameraAccess) thermalMode = false;
+            RefreshThermalVisuals();
             if (HasCameraAccess)
             {
                 SelectChannel(Array.IndexOf(CurrentChannels, ActiveChannel) >= 0 ? ActiveChannel : CurrentChannels[0]);
@@ -765,7 +781,7 @@ namespace TheLastWatch.Networking.Bootstrap
                 selectedFeedChannel = channel;
                 var image = IsTowerPanelOpen ? towerImage : mainImage;
                 image.texture = selectedFeed;
-                image.color = Color.white;
+                image.color = FeedTint();
                 RefreshCaptions();
             }
             else if (!feedRendered[channel])
@@ -788,12 +804,32 @@ namespace TheLastWatch.Networking.Bootstrap
             }
         }
 
+        private Color FeedTint() => ThermalMode ? ThermalTint : Color.white;
+
+        public void ToggleThermalMode()
+        {
+            if (!HasCameraAccess || !powered) return;
+            thermalMode = !thermalMode;
+            RefreshThermalVisuals();
+            if (mainImage && (selectedFeedChannel == ActiveChannel || feedRendered[ActiveChannel]))
+                mainImage.color = FeedTint();
+            RefreshCaptions();
+        }
+
+        private void RefreshThermalVisuals()
+        {
+            if (!thermalButton) return;
+            thermalButton.interactable = HasCameraAccess && powered;
+            OperationsUi.Caption(thermalButton, ThermalMode ? "Тепловизор: ВКЛ" : "Тепловизор");
+            OperationsUi.Style(thermalButton, ThermalMode);
+        }
+
         private static string ChannelName(int channel) => ChannelSectors[channel] == null
             ? OverviewChannelName : OperationsUi.SectorNames[ChannelSectors[channel]].Full;
 
         /// <summary>«КАМ 03 · Восточный кемпинг · СИГНАЛ»; no power or no rendered frame reads «НЕТ СИГНАЛА».</summary>
         private string ChannelTitle(int channel, bool rendered) =>
-            $"КАМ {channel + 1:00} · {ChannelName(channel)} · {(powered && rendered ? "СИГНАЛ" : "НЕТ СИГНАЛА")}";
+            $"КАМ {channel + 1:00} · {ChannelName(channel)} · {(powered && rendered ? (ThermalMode ? "ТЕПЛОВИЗОР" : "СИГНАЛ") : "НЕТ СИГНАЛА")}";
 
         // Times the feed camera's own render (main-thread CPU: culling, recording, submit). GPU time is not included.
         private void BeginTimedRender(ScriptableRenderContext context, Camera camera)

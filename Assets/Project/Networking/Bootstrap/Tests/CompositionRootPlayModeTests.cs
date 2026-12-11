@@ -1057,7 +1057,7 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 completePatrol.onClick.Invoke();
                 Assert.That(root.Incidents.GetIncident("direct").Status, Is.EqualTo(IncidentStatus.Resolved));
                 Assert.That(root.Patrols.Get("north-search-01").Status, Is.EqualTo(PatrolUnitStatus.Available));
-                Assert.That(situation.text, Does.Contain("Available units: 7"));
+                Assert.That(situation.text, Does.Contain("Available units: 8"));
                 Assert.That(situation.text, Does.Contain("Northern wetlands: <color=#7BE495>Stable</color>"));
                 Assert.That(completePatrol.interactable, Is.False);
 

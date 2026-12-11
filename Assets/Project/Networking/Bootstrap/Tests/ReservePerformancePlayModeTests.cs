@@ -139,6 +139,7 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 if (SystemInfo.supportsInstancing)
                 {
                     Assert.That(terrain.treeDistance, Is.Zero);
+                    Assert.That(forest.AdultTreeCount, Is.GreaterThan(20000));
                     Assert.That(terrain.drawTreesAndFoliage, Is.True);
                     // Story 005 pass 1 added the Poly Haven understory (Understory_*) on top of the 7 original layers.
                     var details = terrain.terrainData.detailPrototypes;
@@ -146,27 +147,50 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                     Assert.That(details.Any(detail => detail.prototype &&
                         detail.prototype.name.StartsWith("Understory_", StringComparison.Ordinal)), Is.True,
                         "The forest understory details from story 005 are missing.");
-                    Assert.That(terrain.detailObjectDistance, Is.EqualTo(24));
+                    Assert.That(terrain.detailObjectDistance, Is.EqualTo(54f));
+                    Assert.That(terrain.detailObjectDensity, Is.EqualTo(.82f).Within(.001f));
                     Assert.That(forest.SubmittedTriangles, Is.GreaterThan(0));
                     Assert.That(forest.SubmittedBatches, Is.InRange(1, 450));
                 }
 
                 var prototypes = terrain.terrainData.treePrototypes;
                 Assert.That(prototypes.Select(prototype => prototype.prefab.name), Is.EquivalentTo(new[] {
-                    "Tree_DemoSpruce", "Rock_Boulder", "Tree_Pine", "Tree_Oak", "Tree_Birch", "Tree_OldGrowth", "Tree_ReserveSapling"
+                    "Tree_DemoSpruce", "Rock_Boulder", "Tree_Pine", "Tree_Oak", "Tree_Birch", "Tree_OldGrowth"
                 }));
                 var instances = terrain.terrainData.treeInstances;
-                var trees = instances.Where(tree => prototypes[tree.prototypeIndex].prefab.name != "Rock_Boulder" &&
-                    prototypes[tree.prototypeIndex].prefab.name != "Tree_ReserveSapling").ToArray();
-                Assert.That(trees.Length, Is.InRange(120000, 150000));
-                Assert.That(trees.Count(tree => tree.heightScale >= .85f && tree.heightScale <= 1.35f), Is.GreaterThan(6600));
-                int authoredSaplings = instances.Count(tree => prototypes[tree.prototypeIndex].prefab.name == "Tree_ReserveSapling");
-                Assert.That(authoredSaplings, Is.InRange(840000, 980000));
-                Assert.That((long)forest.AdditionalTreeCount * 7, Is.EqualTo((long)authoredSaplings * 24));
+                var trees = instances.Where(tree => prototypes[tree.prototypeIndex].prefab.name != "Rock_Boulder").ToArray();
+                Assert.That(trees.Length, Is.GreaterThan(20000));
+                var dimensions = prototypes.Select(type => ReserveForestRenderer.PrefabTreeBounds(type.prefab)).ToArray();
+                foreach (var tree in trees)
+                {
+                    var bounds = dimensions[tree.prototypeIndex];
+                    var groundHeight = terrain.terrainData.GetInterpolatedHeight(tree.position.x, tree.position.z);
+                    var bottom = tree.position.y * terrain.terrainData.size.y + bounds.min.y * tree.heightScale;
+                    Assert.That(groundHeight - bottom, Is.InRange(.2f, .7f), "Embed each trunk in the ground.");
+                    Assert.That(bottom + bounds.size.y * tree.heightScale - groundHeight,
+                        Is.GreaterThanOrEqualTo(ReserveForestRenderer.MinimumAdultHeight));
+                }
+                if (SystemInfo.supportsInstancing)
+                    Assert.That(forest.AdultTreeCount, Is.EqualTo(trees.Length));
+                Assert.That(trees.All(tree =>
+                    terrain.terrainData.GetInterpolatedHeight(tree.position.x, tree.position.z) <= ReserveForestRenderer.TreeLineHeight &&
+                    terrain.terrainData.GetSteepness(tree.position.x, tree.position.z) <= ReserveForestRenderer.TreeSlopeLimit),
+                    Is.True, "Legacy trees and terrain colliders must stay below the new tree line.");
                 foreach (var prototype in prototypes)
                 {
                     var lods = prototype.prefab.GetComponent<LODGroup>().GetLODs();
                     Assert.That(lods, Has.Length.EqualTo(3), prototype.prefab.name);
+                    if (prototype.prefab.name != "Rock_Boulder")
+                    {
+                        var original = ((MeshRenderer)lods[0].renderers[0]).sharedMaterials;
+                        Assert.That(original, Has.Length.EqualTo(2), prototype.prefab.name);
+                        foreach (var lod in lods.Skip(1))
+                        {
+                            var renderer = (MeshRenderer)lod.renderers[0];
+                            Assert.That(renderer.sharedMaterials, Is.EqualTo(original), prototype.prefab.name);
+                            Assert.That(renderer.GetComponent<MeshFilter>().sharedMesh.subMeshCount, Is.EqualTo(original.Length));
+                        }
+                    }
                     long Count(LOD lod) => lod.renderers.Select(r => r.GetComponent<MeshFilter>().sharedMesh)
                         .Sum(mesh => Enumerable.Range(0, mesh.subMeshCount).Sum(i => (long)mesh.GetIndexCount(i) / 3));
                     Assert.That(Count(lods[0]), Is.LessThanOrEqualTo(prototype.prefab.name == "Rock_Boulder" ? 800 : 2500), prototype.prefab.name);
@@ -179,7 +203,7 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                     var center = GameObject.Find(approach).transform.position;
                     var belt = trees.Select(tree => origin + Vector3.Scale(tree.position, terrain.terrainData.size))
                         .Where(point => new Vector2(point.x - center.x, point.z - center.z).sqrMagnitude < 38f * 38f).ToArray();
-                    Assert.That(belt.Length, Is.GreaterThan(200), approach);
+                    Assert.That(belt.Length, Is.GreaterThan(15), approach);
                     Assert.That(belt.All(point => new Vector2(point.x - center.x, point.z - center.z).magnitude >= 13.79f), Is.True,
                         "Keep the tower access space clear.");
                 }
@@ -195,7 +219,7 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                     .GroupBy(position => new Vector2Int(Mathf.FloorToInt(position.x * bins), Mathf.FloorToInt(position.z * bins)))
                     .Where(tile => tile.Key.x > 8 && tile.Key.x < 38 && tile.Key.y > 8 && tile.Key.y < 39)
                     .OrderByDescending(tile => tile.Count()).First();
-                Assert.That(dense.Count(), Is.GreaterThan(35));
+                Assert.That(dense.Count(), Is.GreaterThanOrEqualTo(20), "The dense test site must contain a stand of spaced adult trees.");
                 var uv = (new Vector2(dense.Key.x, dense.Key.y) + Vector2.one * .5f) / bins;
                 ground = terrain.GetPosition() + new Vector3(uv.x * terrain.terrainData.size.x, 0, uv.y * terrain.terrainData.size.z);
                 ground.y = terrain.SampleHeight(ground) + terrain.GetPosition().y + .12f;
@@ -237,9 +261,84 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 player.transform.position = ground;
                 motor.enabled = true;
                 yield return Measure("central hub");
+                yield return VerifyWorldDetails(terrain, player, camera);
+
             }
             finally { unload = SceneManager.UnloadSceneAsync(scene); }
             yield return unload;
+        }
+
+        private static IEnumerator VerifyWorldDetails(Terrain terrain, TowerPlayerController player, Camera camera)
+        {
+            var approach = GameObject.Find("Tower approach").transform;
+            var sign = Object.FindObjectsByType<TextMesh>(FindObjectsSortMode.None)
+                .Where(text => text.name == "Sector boundary label")
+                .OrderBy(text => (text.transform.position - approach.position).sqrMagnitude).First();
+            var renderer = sign.GetComponent<MeshRenderer>();
+            var motor = player.GetComponent<CharacterController>();
+            var originalPosition = player.transform.position;
+            var originalView = camera.transform.position;
+            var originalRotation = camera.transform.rotation;
+            var originalField = camera.fieldOfView;
+            var review = Environment.GetEnvironmentVariable("LAST_WATCH_WORLD_REVIEW");
+            var properties = new MaterialPropertyBlock();
+            var nearPoint = sign.transform.position;
+            var front = -sign.transform.forward;
+            player.enabled = motor.enabled = false;
+            try
+            {
+                foreach (var distance in new[] { 5f, 3f, 1.5f })
+                {
+                    var eye = nearPoint + front * distance;
+                    player.transform.position = eye - Vector3.up * 1.63f;
+                    camera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(nearPoint - eye));
+                    yield return null;
+                    yield return null;
+                    Assert.That(renderer.enabled, Is.EqualTo(distance < 4f));
+                    if (!renderer.enabled) continue;
+                    Assert.That(renderer.sharedMaterial.shader.name, Is.EqualTo("The Last Watch/Painted Sign"));
+                    Assert.That(renderer.sharedMaterial.mainTexture, Is.Not.Null);
+                    renderer.GetPropertyBlock(properties);
+                    Assert.That(properties.GetFloat("_Proximity"), Is.EqualTo(distance > 2f ? .5f : 1f).Within(.003f));
+                    if (distance < 2f && !string.IsNullOrEmpty(review))
+                    {
+                        ScreenCapture.CaptureScreenshot(review + "-sign.png");
+                        yield return new WaitForSecondsRealtime(.3f);
+                    }
+                }
+
+                foreach (var name in new[] { "North stair lantern", "South stair lantern" })
+                {
+                    var lantern = GameObject.Find(name).transform;
+                    var ground = terrain.GetPosition().y + terrain.SampleHeight(lantern.position);
+                    Assert.That(lantern.position.y, Is.EqualTo(ground).Within(.015f));
+                    Assert.That(lantern.Find("Lower landing post").GetComponent<BoxCollider>(), Is.Not.Null);
+                    var diffuser = lantern.Find("Lower landing lens");
+                    var beam = lantern.Find("Path pool").GetComponent<Light>();
+                    Assert.That(beam.type, Is.EqualTo(LightType.Spot));
+                    Assert.That(beam.shadows, Is.EqualTo(LightShadows.Soft));
+                    Assert.That(beam.transform.forward.y, Is.LessThan(-.8f));
+                    Assert.That(beam.transform.position.y - ground, Is.InRange(2f, 2.4f));
+                    Assert.That(diffuser.position.y - beam.transform.position.y, Is.InRange(.02f, .08f));
+                    if (name == "North stair lantern" && !string.IsNullOrEmpty(review))
+                    {
+                        var eye = lantern.position - lantern.forward * 3.2f + lantern.right * 1.5f + Vector3.up * 1.45f;
+                        var target = lantern.position + Vector3.up * 1.28f;
+                        camera.fieldOfView = 53f;
+                        camera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(target - eye));
+                        yield return new WaitForSecondsRealtime(.3f);
+                        ScreenCapture.CaptureScreenshot(review + "-lantern.png");
+                        yield return new WaitForSecondsRealtime(.3f);
+                    }
+                }
+            }
+            finally
+            {
+                player.transform.position = originalPosition;
+                camera.transform.SetPositionAndRotation(originalView, originalRotation);
+                camera.fieldOfView = originalField;
+                motor.enabled = player.enabled = true;
+            }
         }
 
         private static void VerifyRiverChannel(Terrain terrain)

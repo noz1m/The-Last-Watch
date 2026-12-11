@@ -87,19 +87,25 @@ namespace TheLastWatcher.MapGen
                 }
             }
 
-            // A short tapered leader keeps the silhouette pointed at every LOD.
-            const int leaderSides = 7;
-            var leader = Vertex(Stem(1.013f), new Vector2(.65f, .89f), .95f);
-            var tapered = vertices.Count;
-            for (var side = 0; side < leaderSides; side++)
+            // A few textured, tapered sprays cover the terminal shoot. The solid atlas
+            // band belongs to rounded canopy volumes, and turns a pointed mesh into a shiny cone.
+            for (var side = 0; side < 4; side++)
             {
-                var angle = side * 2f * Mathf.PI / leaderSides;
-                var radial = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle));
-                var spread = side % 2 == 0 ? .16f : .11f;
-                Vertex(Stem(.957f) + radial * spread, new Vector2(.12f + side * .106f,.95f), .67f);
+                var angle = side * Mathf.PI * .5f + variant * .32f;
+                var radial = new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle));
+                var cross = Vector3.Cross(Vector3.up, radial);
+                var root = Stem(.949f - (side % 2) * .012f);
+                var bend = Stem(.976f) + radial * .088f;
+                var tip = Stem(side == 0 ? 1.013f : .998f) + radial * (side == 0 ? .018f : .17f);
+                var first = Vertex(root - cross * .102f, new Vector2(.004f, .024f), .72f);
+                Vertex(root + cross * .096f, new Vector2(.996f, .024f), .72f);
+                Vertex(bend - cross * .126f, new Vector2(.004f, .43f), .87f);
+                Vertex(bend + cross * .126f, new Vector2(.996f, .43f), .87f);
+                Vertex(tip - cross * .022f, new Vector2(.29f, .744f), .98f);
+                Vertex(tip + cross * .022f, new Vector2(.71f, .744f), .98f);
+                foliage.AddRange(new[] { first, first + 2, first + 1, first + 1, first + 2, first + 3,
+                    first + 2, first + 4, first + 3, first + 3, first + 4, first + 5 });
             }
-            for (var side = 0; side < leaderSides; side++)
-                foliage.AddRange(new[] { tapered + side, leader, tapered + (side + 1) % leaderSides });
 
             var mesh = LWAssets.MeshAsset(name);
             mesh.Clear();
@@ -116,7 +122,7 @@ namespace TheLastWatcher.MapGen
             return mesh;
         }
 
-        public static Mesh Build(string name, int species, bool proxy)
+        public static Mesh Build(string name, int species, bool proxy, bool includeProxyTrunk = false)
         {
             var vertices = new List<Vector3>();
             var normals = new List<Vector3>();
@@ -190,7 +196,8 @@ namespace TheLastWatcher.MapGen
             var height = species == 2 ? 10.7f : 12.4f;
             var tilt = new Vector3(.17f + Random() * .37f, 0, -.28f + Random() * .55f);
             Vector3 Stem(float fraction) => height * fraction * Vector3.up + tilt * (fraction * fraction);
-            if (!proxy)
+            var hasTrunk = !proxy || includeProxyTrunk;
+            if (hasTrunk)
             {
                 var radius = species == 3 ? .52f : species == 2 ? .18f : .30f;
                 Segment(Vector3.down * .35f, Stem(.36f), radius * 1.3f, radius * .72f);
@@ -248,9 +255,10 @@ namespace TheLastWatcher.MapGen
             mesh.SetVertices(vertices);
             mesh.SetNormals(normals);
             mesh.SetUVs(0, uv);
-            mesh.subMeshCount = proxy ? 1 : 2;
-            if (!proxy) mesh.SetTriangles(triangles[0], 0);
-            mesh.SetTriangles(triangles[1], proxy ? 0 : 1);
+            mesh.subMeshCount = hasTrunk ? 2 : 1;
+            if (hasTrunk) mesh.SetTriangles(triangles[0], 0);
+            mesh.SetTriangles(triangles[1], hasTrunk ? 1 : 0);
+            if (hasTrunk) mesh.RecalculateTangents();
             mesh.RecalculateBounds();
             EditorUtility.SetDirty(mesh);
             return mesh;

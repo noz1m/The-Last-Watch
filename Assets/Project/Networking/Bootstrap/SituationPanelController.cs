@@ -725,6 +725,7 @@ namespace TheLastWatch.Networking.Bootstrap
             IncidentType.LostTourist => "Lost tourist",
             IncidentType.FenceBreach => "Fence breach",
             IncidentType.InjuredAnimal => "Injured animal",
+            IncidentType.Poaching => "Poaching",
             _ => type.ToString()
         };
     }

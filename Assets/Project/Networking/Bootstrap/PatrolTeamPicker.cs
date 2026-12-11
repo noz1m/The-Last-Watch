@@ -80,11 +80,12 @@ namespace TheLastWatch.Networking.Bootstrap
 
         internal static string Role(PatrolUnitType type) => type switch
         {
-            PatrolUnitType.FireCrew => "Fire",
-            PatrolUnitType.Maintenance => "Technicians",
-            PatrolUnitType.SearchAndRescue => "Search",
+            PatrolUnitType.FireCrew           => "Fire",
+            PatrolUnitType.Maintenance        => "Technicians",
+            PatrolUnitType.SearchAndRescue    => "Search",
             PatrolUnitType.WildlifeSpecialist => "Wildlife",
-            _ => "Rangers"
+            PatrolUnitType.Hunter             => "Hunters",
+            _                                => "Rangers"
         };
 
         private static string Status(PatrolUnit unit, Func<string, string> assignmentSector)

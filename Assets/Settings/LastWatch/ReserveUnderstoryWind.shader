@@ -31,8 +31,11 @@ Shader "The Last Watch/Understory Wind"
             float tip = saturate(vertex.y * 1.5);
             float phase = dot(root.xz, float2(.36,.24)) - _Time.y * 1.53;
             float gust = .53 * sin(phase) + .22 * sin(2.61 * phase + vertex.y * 4.12) + .25;
-            float distanceFade = 1 - saturate((distance(root, GetCameraPositionWS()) - 28) / 30);
-            position.xz += gust * tip * tip * _WindStrength * distanceFade * float2(.93,.36);
+            float cameraDistance = distance(root, GetCameraPositionWS());
+            float windFade = 1 - saturate((cameraDistance - 28) / 30);
+            float cover = 1 - smoothstep(35, 53, cameraDistance);
+            position = lerp(root, position, cover);
+            position.xz += gust * tip * tip * _WindStrength * windFade * cover * float2(.93,.36);
             return position;
         }
         ENDHLSL

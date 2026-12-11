@@ -1515,3 +1515,960 @@ or agent picking this up cold.]
 -->
 ---
 
+## Archived Session State: 20261211_003004
+# Active Session State — [project or branch]
+
+<!--
+  HOW THIS FILE WORKS. Read this before editing it.
+
+  This file has TWO regions and they are not interchangeable:
+
+    1. The CHECKPOINT region below (STATUS + CHECKPOINT blocks) is the part
+       machines read. session-start.sh shows it verbatim in the context, so it is
+       BOUNDED BY CONSTRUCTION: keep it under ~25 lines. It is OVERWRITTEN on
+       every update, never appended to.
+
+    2. Everything after `<!-- /CHECKPOINT -->` is free-form narrative for humans
+       and for a returning agent that wants detail. No hook ever injects it, so
+       it may grow — but see Rotation below.
+
+  Why the split exists: one append-only file doing both jobs grows without
+  bound, and every consumer then reads a different slice of it: the top, the
+  bottom, or a block nothing writes. They disagree because there is no contract
+  to agree on. With the named regions, every consumer reads the same part.
+
+  ROTATION. When the narrative below grows past ~200 lines, move it to
+  `production/session-logs/` and start it fresh:
+      bash .claude/scripts/rotate-session-state.sh
+  Nothing is lost — and the commit history already records most of what the
+  narrative repeats.
+-->
+
+<!-- STATUS -->
+Epic:
+Feature:
+Task:
+<!-- /STATUS -->
+
+<!-- CHECKPOINT -->
+**Updated:** 2026-12-11
+**Branch:** main
+**Current task:** P0 quality pass — три editor-скрипта написаны, ожидают запуска в Unity Editor
+**Next step:** Открыть Unity → Tools → The Last Watch → P0 — Apply ALL (AO + Occlusion + Pipeline)
+**Blocked on:** ничего
+**Files in progress:** NEW: Editor/P0_AOQualityUpgrade.cs, Editor/P0_OcclusionSetup.cs, Editor/P0_PipelineUpgrade.cs, Editor/P0_ApplyAll.cs
+**Open questions:** После P0 — собрать macOS билд, сравнить fps/визуал; PSO-трассы перезаписать после pipeline-изменений (BuildMacPsoRecorder + -record-pso)
+<!-- /CHECKPOINT -->
+
+---
+
+## Notes
+
+[Free-form. Decisions and their rationale, what was tried and rejected, context
+that would be expensive to reconstruct. Not machine-read — write for the person
+or agent picking this up cold.]
+
+<!--
+  FIELD NOTES
+
+  STATUS block
+    Drives the status-line breadcrumb (`Combat System > Melee > Hitboxes`), and
+    only at Production / Polish / Release stage. All three fields are optional —
+    leave a field blank when it does not apply, and blank all three when there is
+    no active focus. Do not delete the markers themselves — `statusline.sh`
+    expects them to exist.
+
+  CHECKPOINT block
+    The recovery payload. `session-start.sh` shows it when a previous session
+    left state, and again after a compaction (SessionStart runs then too).
+    It reads THIS region and nothing else, which is what keeps the cost fixed
+    no matter how long the narrative gets.
+
+    Keep `Branch` current. This file is not committed, so it stays put when you
+    switch branches; session-start.sh compares `Branch` with the branch you are
+    on and adds one line when they differ.
+
+    Write it so a cold reader can resume without reading anything else. "Current
+    task: fixing the thing" is useless; "Current task: adding wall-jump to
+    player_movement.gd" is not.
+-->
+---
+
+## Session End: 20261211_003004
+### Uncommitted Changes
+production/session-state/active.md
+---
+
+## Session End: 20261211_004448
+### Uncommitted Changes
+Assets/TheLastWatcher/Generated/Materials/Roadside_AgedZinc.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_Foundation.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_OxideRed.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_SmokedGlazing.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_WeatheredBrick.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_WeatheredCedar.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_WeatheredGraphite.mat
+Assets/TheLastWatcher/Generated/Materials/WS_ConsoleFace.mat
+Assets/TheLastWatcher/Generated/Materials/WS_LedAmber.mat
+Assets/TheLastWatcher/Generated/Materials/WS_LedGreen.mat
+Assets/TheLastWatcher/Generated/Materials/WS_LedOff.mat
+Assets/TheLastWatcher/Generated/Materials/WS_LedRed.mat
+Assets/TheLastWatcher/Generated/Materials/WS_RedSegment.mat
+production/session-logs/.active-state.hash
+production/session-logs/session-log.md
+---
+
+## Archived Session State: 20261211_005222
+# Active Session State — The Last Watch / P1 quality pass
+
+<!--
+  HOW THIS FILE WORKS. Read this before editing it.
+
+  This file has TWO regions and they are not interchangeable:
+
+    1. The CHECKPOINT region below (STATUS + CHECKPOINT blocks) is the part
+       machines read. session-start.sh shows it verbatim in the context, so it is
+       BOUNDED BY CONSTRUCTION: keep it under ~25 lines. It is OVERWRITTEN on
+       every update, never appended to.
+
+    2. Everything after `<!-- /CHECKPOINT -->` is free-form narrative for humans
+       and for a returning agent that wants detail. No hook ever injects it, so
+       it may grow — but see Rotation below.
+
+  Why the split exists: one append-only file doing both jobs grows without
+  bound, and every consumer then reads a different slice of it: the top, the
+  bottom, or a block nothing writes. They disagree because there is no contract
+  to agree on. With the named regions, every consumer reads the same part.
+
+  ROTATION. When the narrative below grows past ~200 lines, move it to
+  `production/session-logs/` and start it fresh:
+      bash .claude/scripts/rotate-session-state.sh
+  Nothing is lost — and the commit history already records most of what the
+  narrative repeats.
+-->
+
+<!-- STATUS -->
+Epic:
+Feature:
+Task:
+<!-- /STATUS -->
+
+<!-- CHECKPOINT -->
+**Updated:** 2026-12-11
+**Branch:** main
+**Current task:** P0 quality pass — три editor-скрипта написаны, ожидают запуска в Unity Editor
+**Next step:** Открыть Unity → Tools → The Last Watch → P0 — Apply ALL (AO + Occlusion + Pipeline)
+**Blocked on:** ничего
+**Files in progress:** NEW: Editor/P0_AOQualityUpgrade.cs, Editor/P0_OcclusionSetup.cs, Editor/P0_PipelineUpgrade.cs, Editor/P0_ApplyAll.cs
+**Open questions:** После P0 — собрать macOS билд, сравнить fps/визуал; PSO-трассы перезаписать после pipeline-изменений (BuildMacPsoRecorder + -record-pso)
+<!-- /CHECKPOINT -->
+
+---
+
+## Notes
+
+[Free-form. Decisions and their rationale, what was tried and rejected, context
+that would be expensive to reconstruct. Not machine-read — write for the person
+or agent picking this up cold.]
+
+<!--
+  FIELD NOTES
+
+  STATUS block
+    Drives the status-line breadcrumb (`Combat System > Melee > Hitboxes`), and
+    only at Production / Polish / Release stage. All three fields are optional —
+    leave a field blank when it does not apply, and blank all three when there is
+    no active focus. Do not delete the markers themselves — `statusline.sh`
+    expects them to exist.
+
+  CHECKPOINT block
+    The recovery payload. `session-start.sh` shows it when a previous session
+    left state, and again after a compaction (SessionStart runs then too).
+    It reads THIS region and nothing else, which is what keeps the cost fixed
+    no matter how long the narrative gets.
+
+    Keep `Branch` current. This file is not committed, so it stays put when you
+    switch branches; session-start.sh compares `Branch` with the branch you are
+    on and adds one line when they differ.
+
+    Write it so a cold reader can resume without reading anything else. "Current
+    task: fixing the thing" is useless; "Current task: adding wall-jump to
+    player_movement.gd" is not.
+-->
+---
+
+## Session End: 20261211_005222
+### Uncommitted Changes
+Assets/Settings/LastWatch/ReserveFreshwater.shader
+Assets/TheLastWatcher/Generated/Materials/Roadside_AgedZinc.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_Foundation.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_OxideRed.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_SmokedGlazing.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_WeatheredBrick.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_WeatheredCedar.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_WeatheredGraphite.mat
+Assets/TheLastWatcher/Generated/Materials/WS_ConsoleFace.mat
+Assets/TheLastWatcher/Generated/Materials/WS_LedAmber.mat
+Assets/TheLastWatcher/Generated/Materials/WS_LedGreen.mat
+Assets/TheLastWatcher/Generated/Materials/WS_LedOff.mat
+Assets/TheLastWatcher/Generated/Materials/WS_LedRed.mat
+Assets/TheLastWatcher/Generated/Materials/WS_RedSegment.mat
+production/session-logs/.active-state.hash
+production/session-logs/compaction-log.txt
+production/session-logs/session-log.md
+production/session-state/active.md
+---
+
+## Archived Session State: 20261211_005910
+# Active Session State — The Last Watch / P2 quality pass
+
+<!--
+  HOW THIS FILE WORKS. Read this before editing it.
+
+  This file has TWO regions and they are not interchangeable:
+
+    1. The CHECKPOINT region below (STATUS + CHECKPOINT blocks) is the part
+       machines read. session-start.sh shows it verbatim in the context, so it is
+       BOUNDED BY CONSTRUCTION: keep it under ~25 lines. It is OVERWRITTEN on
+       every update, never appended to.
+
+    2. Everything after `<!-- /CHECKPOINT -->` is free-form narrative for humans
+       and for a returning agent that wants detail. No hook ever injects it, so
+       it may grow — but see Rotation below.
+
+  Why the split exists: one append-only file doing both jobs grows without
+  bound, and every consumer then reads a different slice of it: the top, the
+  bottom, or a block nothing writes. They disagree because there is no contract
+  to agree on. With the named regions, every consumer reads the same part.
+
+  ROTATION. When the narrative below grows past ~200 lines, move it to
+  `production/session-logs/` and start it fresh:
+      bash .claude/scripts/rotate-session-state.sh
+  Nothing is lost — and the commit history already records most of what the
+  narrative repeats.
+-->
+
+<!-- STATUS -->
+Epic:
+Feature:
+Task:
+<!-- /STATUS -->
+
+<!-- CHECKPOINT -->
+**Updated:** 2026-12-11
+**Branch:** main
+**Current task:** P0 quality pass — три editor-скрипта написаны, ожидают запуска в Unity Editor
+**Next step:** Открыть Unity → Tools → The Last Watch → P0 — Apply ALL (AO + Occlusion + Pipeline)
+**Blocked on:** ничего
+**Files in progress:** NEW: Editor/P0_AOQualityUpgrade.cs, Editor/P0_OcclusionSetup.cs, Editor/P0_PipelineUpgrade.cs, Editor/P0_ApplyAll.cs
+**Open questions:** После P0 — собрать macOS билд, сравнить fps/визуал; PSO-трассы перезаписать после pipeline-изменений (BuildMacPsoRecorder + -record-pso)
+<!-- /CHECKPOINT -->
+
+---
+
+## Notes
+
+[Free-form. Decisions and their rationale, what was tried and rejected, context
+that would be expensive to reconstruct. Not machine-read — write for the person
+or agent picking this up cold.]
+
+<!--
+  FIELD NOTES
+
+  STATUS block
+    Drives the status-line breadcrumb (`Combat System > Melee > Hitboxes`), and
+    only at Production / Polish / Release stage. All three fields are optional —
+    leave a field blank when it does not apply, and blank all three when there is
+    no active focus. Do not delete the markers themselves — `statusline.sh`
+    expects them to exist.
+
+  CHECKPOINT block
+    The recovery payload. `session-start.sh` shows it when a previous session
+    left state, and again after a compaction (SessionStart runs then too).
+    It reads THIS region and nothing else, which is what keeps the cost fixed
+    no matter how long the narrative gets.
+
+    Keep `Branch` current. This file is not committed, so it stays put when you
+    switch branches; session-start.sh compares `Branch` with the branch you are
+    on and adds one line when they differ.
+
+    Write it so a cold reader can resume without reading anything else. "Current
+    task: fixing the thing" is useless; "Current task: adding wall-jump to
+    player_movement.gd" is not.
+-->
+---
+
+## Session End: 20261211_005910
+### Uncommitted Changes
+Assets/Settings/LastWatch/ReserveFoliage.shader
+Assets/Settings/LastWatch/ReserveFreshwater.shader
+Assets/TheLastWatcher/Generated/Materials/Roadside_AgedZinc.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_Foundation.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_OxideRed.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_SmokedGlazing.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_WeatheredBrick.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_WeatheredCedar.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_WeatheredGraphite.mat
+Assets/TheLastWatcher/Generated/Materials/WS_ConsoleFace.mat
+Assets/TheLastWatcher/Generated/Materials/WS_LedAmber.mat
+Assets/TheLastWatcher/Generated/Materials/WS_LedGreen.mat
+Assets/TheLastWatcher/Generated/Materials/WS_LedOff.mat
+Assets/TheLastWatcher/Generated/Materials/WS_LedRed.mat
+Assets/TheLastWatcher/Generated/Materials/WS_RedSegment.mat
+production/session-logs/.active-state.hash
+production/session-logs/compaction-log.txt
+production/session-logs/session-log.md
+production/session-state/active.md
+---
+
+## Archived Session State: 20261211_010634
+# Active Session State — The Last Watch / P3 quality pass
+
+<!--
+  HOW THIS FILE WORKS. Read this before editing it.
+
+  This file has TWO regions and they are not interchangeable:
+
+    1. The CHECKPOINT region below (STATUS + CHECKPOINT blocks) is the part
+       machines read. session-start.sh shows it verbatim in the context, so it is
+       BOUNDED BY CONSTRUCTION: keep it under ~25 lines. It is OVERWRITTEN on
+       every update, never appended to.
+
+    2. Everything after `<!-- /CHECKPOINT -->` is free-form narrative for humans
+       and for a returning agent that wants detail. No hook ever injects it, so
+       it may grow — but see Rotation below.
+
+  Why the split exists: one append-only file doing both jobs grows without
+  bound, and every consumer then reads a different slice of it: the top, the
+  bottom, or a block nothing writes. They disagree because there is no contract
+  to agree on. With the named regions, every consumer reads the same part.
+
+  ROTATION. When the narrative below grows past ~200 lines, move it to
+  `production/session-logs/` and start it fresh:
+      bash .claude/scripts/rotate-session-state.sh
+  Nothing is lost — and the commit history already records most of what the
+  narrative repeats.
+-->
+
+<!-- STATUS -->
+Epic:
+Feature:
+Task:
+<!-- /STATUS -->
+
+<!-- CHECKPOINT -->
+**Updated:** 2026-12-11
+**Branch:** main
+**Current task:** P0 quality pass — три editor-скрипта написаны, ожидают запуска в Unity Editor
+**Next step:** Открыть Unity → Tools → The Last Watch → P0 — Apply ALL (AO + Occlusion + Pipeline)
+**Blocked on:** ничего
+**Files in progress:** NEW: Editor/P0_AOQualityUpgrade.cs, Editor/P0_OcclusionSetup.cs, Editor/P0_PipelineUpgrade.cs, Editor/P0_ApplyAll.cs
+**Open questions:** После P0 — собрать macOS билд, сравнить fps/визуал; PSO-трассы перезаписать после pipeline-изменений (BuildMacPsoRecorder + -record-pso)
+<!-- /CHECKPOINT -->
+
+---
+
+## Notes
+
+[Free-form. Decisions and their rationale, what was tried and rejected, context
+that would be expensive to reconstruct. Not machine-read — write for the person
+or agent picking this up cold.]
+
+<!--
+  FIELD NOTES
+
+  STATUS block
+    Drives the status-line breadcrumb (`Combat System > Melee > Hitboxes`), and
+    only at Production / Polish / Release stage. All three fields are optional —
+    leave a field blank when it does not apply, and blank all three when there is
+    no active focus. Do not delete the markers themselves — `statusline.sh`
+    expects them to exist.
+
+  CHECKPOINT block
+    The recovery payload. `session-start.sh` shows it when a previous session
+    left state, and again after a compaction (SessionStart runs then too).
+    It reads THIS region and nothing else, which is what keeps the cost fixed
+    no matter how long the narrative gets.
+
+    Keep `Branch` current. This file is not committed, so it stays put when you
+    switch branches; session-start.sh compares `Branch` with the branch you are
+    on and adds one line when they differ.
+
+    Write it so a cold reader can resume without reading anything else. "Current
+    task: fixing the thing" is useless; "Current task: adding wall-jump to
+    player_movement.gd" is not.
+-->
+---
+
+## Session End: 20261211_010634
+### Uncommitted Changes
+Assets/Project/Networking/Bootstrap/ReserveWeather.cs
+Assets/Settings/LastWatch/ReserveFoliage.shader
+Assets/Settings/LastWatch/ReserveFreshwater.shader
+Assets/TheLastWatcher/Generated/Materials/Roadside_AgedZinc.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_Foundation.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_OxideRed.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_SmokedGlazing.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_WeatheredBrick.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_WeatheredCedar.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_WeatheredGraphite.mat
+Assets/TheLastWatcher/Generated/Materials/WS_ConsoleFace.mat
+Assets/TheLastWatcher/Generated/Materials/WS_LedAmber.mat
+Assets/TheLastWatcher/Generated/Materials/WS_LedGreen.mat
+Assets/TheLastWatcher/Generated/Materials/WS_LedOff.mat
+Assets/TheLastWatcher/Generated/Materials/WS_LedRed.mat
+Assets/TheLastWatcher/Generated/Materials/WS_RedSegment.mat
+production/session-logs/.active-state.hash
+production/session-logs/compaction-log.txt
+production/session-logs/session-log.md
+production/session-state/active.md
+---
+
+## Archived Session State: 20261211_011543
+# Active Session State — The Last Watch / Аудит P4
+
+<!--
+  HOW THIS FILE WORKS. Read this before editing it.
+
+  This file has TWO regions and they are not interchangeable:
+
+    1. The CHECKPOINT region below (STATUS + CHECKPOINT blocks) is the part
+       machines read. session-start.sh shows it verbatim in the context, so it is
+       BOUNDED BY CONSTRUCTION: keep it under ~25 lines. It is OVERWRITTEN on
+       every update, never appended to.
+
+    2. Everything after `<!-- /CHECKPOINT -->` is free-form narrative for humans
+       and for a returning agent that wants detail. No hook ever injects it, so
+       it may grow — but see Rotation below.
+
+  Why the split exists: one append-only file doing both jobs grows without
+  bound, and every consumer then reads a different slice of it: the top, the
+  bottom, or a block nothing writes. They disagree because there is no contract
+  to agree on. With the named regions, every consumer reads the same part.
+
+  ROTATION. When the narrative below grows past ~200 lines, move it to
+  `production/session-logs/` and start it fresh:
+      bash .claude/scripts/rotate-session-state.sh
+  Nothing is lost — and the commit history already records most of what the
+  narrative repeats.
+-->
+
+<!-- STATUS -->
+Epic:
+Feature:
+Task:
+<!-- /STATUS -->
+
+<!-- CHECKPOINT -->
+**Updated:** 2026-12-11
+**Branch:** main
+**Current task:** Аудит P4 завершён — вся геймплейная логика (мониторы, CCTV, кооп, сектора) ПОЛНОСТЬЮ реализована
+**Next step:** Запустить в открытом Unity Editor: Tools → The Last Watch → P1 Apply ALL, P2 Apply ALL, P3 Apply ALL + Build macOS
+**Blocked on:** Unity Editor должен быть открыт (batch mode не работает при открытом Editor)
+**Files in progress:** P0–P3 editor scripts написаны и готовы к запуску через меню
+**Open questions:** После P3 Build — проверить ~/Desktop/The Last Watch.app (текущий билд от 09.12)
+<!-- /CHECKPOINT -->
+
+---
+
+## P4 Аудит — результаты (2026-12-11)
+
+### Всё реализовано:
+- **SurveillanceMonitor.cs** — 10 CCTV каналов (9 секторов + обзор), HD-фид 1280×720, превью 320×180, переключение, панорама башни
+- **SecurityDashboard.cs** — 9 страниц (датчики движения, бригады, периметр, события, журнал, тепло, акустика, ограждение, SOS), все 9 секторов нанесены на карту
+- **OperationsConsole.cs** — вертикальное меню ["Карта", "Журнал", "Прожектора", "Бригады", "Время", "Громкая связь"], два монитора (консоль -.53 + камеры +.53)
+- **ReserveCoopSession.cs** — TCP-кооп Version=6, Север=хост, Юг=клиент, все CoopAction (dispatch, patrol, gates, spotlights, priority, SOS)
+- **ReserveSectors.cs** — 9 стабильных ID секторов
+- **DispatchDrawer, PatrolTeamPicker, BrigadePortraits** — карточки бригад с портретами и кнопкой отправки
+- **DispatcherRadio.cs** — радиосвязь между башнями
+
+### P0–P3 скрипты — ожидают запуска в Editor:
+- P0: AO (HBAO r=1.1) + Occlusion Culling + GPU Instancing + 4 shadow cascades
+- P1: Night VolumeProfile (Reserve-NightColor.asset) + LOD для пропов
+- P2: PostProcessing (ACES, DoF 55-220m, Gerstner waves) + WindDriver
+- P3: SSR + MotionBlur + WeatherSystem (Clear/Rain/Storm) + FollowMainCamera
+---
+
+## Archived Session State: 20261211_012215
+# Active Session State — The Last Watch / P4 финальный проход
+
+<!-- STATUS -->
+Epic:
+Feature:
+Task:
+<!-- /STATUS -->
+
+<!-- CHECKPOINT -->
+**Updated:** 2026-12-11
+**Branch:** main
+**Current task:** P4_ApplyAll.cs написан — финальный проход (лес + рабочие места + качество)
+**Next step:** Unity Editor → Tools → The Last Watch → P4 — Apply ALL (Forest + Desks + Quality) + Build macOS
+**Blocked on:** Unity Editor должен быть открыт (batch mode не работает при открытом Editor)
+**Files in progress:** P4_ApplyAll.cs (новый) + все P1–P3 скрипты ожидают запуска
+**Open questions:** Запустить P4 после P1–P3; финальный билд ~/Desktop/The Last Watch.app
+<!-- /CHECKPOINT -->
+
+---
+
+## Порядок запуска в Unity Editor (всё одним разом):
+
+1. **Tools → The Last Watch → P0 — Apply ALL** (AO + Occlusion + Pipeline) — если ещё не запущен
+2. **Tools → The Last Watch → P1 — Night Color Grading**
+3. **Tools → The Last Watch → P1 — LOD for props**
+4. **Tools → The Last Watch → P2 — Apply ALL**
+5. **Tools → The Last Watch → P3 — Apply ALL**
+6. **Tools → The Last Watch → P4 — Apply ALL (Forest + Desks + Quality)**
+7. **Tools → The Last Watch → P4 — Build macOS** (или «Apply ALL + Build macOS»)
+
+## Что делает P4_ApplyAll.cs (7 шагов):
+
+| Шаг | Скрипт | Что делает |
+|---|---|---|
+| 1 | `ForestUnderstoryPass` | Рельеф (~2.2m холмы), кусты, папоротники, ветки, пни, стволы |
+| 2 | `ReserveValleyUpgrade` | Густая долина и река |
+| 3 | `WorkstationDressing` | Столы башен: рация, карта, лампа, термос, бинокль (по референсам) |
+| 4 | `ReserveHardwareDetail` | Оборудование башен и придорожные здания |
+| 5 | `ReserveQualityUpgrade` | PBR-материалы поверхностей (PolyHaven) |
+| 6 | `ReserveCinematicArt` | Кинематографическое освещение и арт |
+| 7 | `ReserveWildlifePopulation` | Животные (лось, кабан, лиса) → треки на карте у Башни Б |
+
+## Аудит P4 — итог (всё реализовано):
+
+- **SurveillanceMonitor.cs** — 10 CCTV-каналов, HD 1280×720, панорама башни
+- **SecurityDashboard.cs** — 9 страниц мониторинга, все 9 секторов на карте
+- **OperationsConsole.cs** — меню [Карта/Журнал/Прожектора/Бригады/Время], 2 монитора
+- **BrigadePortraits.cs** — портреты бригад рендерятся из сцены через RenderTexture
+- **ReserveCoopSession.cs** — TCP-кооп Version=6, Север=хост, Юг=клиент
+- **ReserveSectors.cs** — 9 стабильных ID секторов
+- **DispatcherRadio.cs** — радиосвязь между башнями
+---
+
+## Archived Session State: 20261211_013548
+# Active Session State — The Last Watch / P4 финальный проход
+
+<!-- STATUS -->
+Epic:
+Feature:
+Task:
+<!-- /STATUS -->
+
+<!-- CHECKPOINT -->
+**Updated:** 2026-12-11
+**Branch:** main
+**Current task:** P5 — добавить 2 недостающих типа бригад + редактор-скрипт
+**Next step:** Добавить Hunter + Biologist в PatrolUnitType, обновить SecurityDashboard
+**Blocked on:** Ожидает одобрения пользователя
+**Build status:** ✅ macOS build SUCCESS (exit 0) — ~/Desktop/The Last Watch.app обновлён с P0
+**Files in progress:** PatrolUnit.cs (нужно одобрение), OperationsConsole.cs (нужно одобрение)
+**Open questions:** P1–P4 ещё ожидают запуска в Unity Editor
+<!-- /CHECKPOINT -->
+
+---
+
+## Порядок запуска в Unity Editor (всё одним разом):
+
+1. **Tools → The Last Watch → P0 — Apply ALL** (AO + Occlusion + Pipeline) — если ещё не запущен
+2. **Tools → The Last Watch → P1 — Night Color Grading**
+3. **Tools → The Last Watch → P1 — LOD for props**
+4. **Tools → The Last Watch → P2 — Apply ALL**
+5. **Tools → The Last Watch → P3 — Apply ALL**
+6. **Tools → The Last Watch → P4 — Apply ALL (Forest + Desks + Quality)**
+7. **Tools → The Last Watch → P4 — Build macOS** (или «Apply ALL + Build macOS»)
+
+## Что делает P4_ApplyAll.cs (7 шагов):
+
+| Шаг | Скрипт | Что делает |
+|---|---|---|
+| 1 | `ForestUnderstoryPass` | Рельеф (~2.2m холмы), кусты, папоротники, ветки, пни, стволы |
+| 2 | `ReserveValleyUpgrade` | Густая долина и река |
+| 3 | `WorkstationDressing` | Столы башен: рация, карта, лампа, термос, бинокль (по референсам) |
+| 4 | `ReserveHardwareDetail` | Оборудование башен и придорожные здания |
+| 5 | `ReserveQualityUpgrade` | PBR-материалы поверхностей (PolyHaven) |
+| 6 | `ReserveCinematicArt` | Кинематографическое освещение и арт |
+| 7 | `ReserveWildlifePopulation` | Животные (лось, кабан, лиса) → треки на карте у Башни Б |
+
+## Аудит P4 — итог (всё реализовано):
+
+- **SurveillanceMonitor.cs** — 10 CCTV-каналов, HD 1280×720, панорама башни
+- **SecurityDashboard.cs** — 9 страниц мониторинга, все 9 секторов на карте
+- **OperationsConsole.cs** — меню [Карта/Журнал/Прожектора/Бригады/Время], 2 монитора
+- **BrigadePortraits.cs** — портреты бригад рендерятся из сцены через RenderTexture
+- **ReserveCoopSession.cs** — TCP-кооп Version=6, Север=хост, Юг=клиент
+- **ReserveSectors.cs** — 9 стабильных ID секторов
+- **DispatcherRadio.cs** — радиосвязь между башнями
+---
+
+## Archived Session State: 20261211_014049
+# Active Session State — The Last Watch / P4 финальный проход
+
+<!-- STATUS -->
+Epic:
+Feature:
+Task:
+<!-- /STATUS -->
+
+<!-- CHECKPOINT -->
+**Updated:** 2026-12-11
+**Branch:** main
+**Current task:** P5 выполнен — 6 типов бригад + тип инцидента Poaching
+**Next step:** Запустить в Unity Editor: Tools → The Last Watch → P1–P4
+**Blocked on:** Unity Editor должен быть открыт
+**Build status:** ✅ macOS build SUCCESS (exit 0) — ~/Desktop/The Last Watch.app обновлён с P0
+**Files changed in P5:** PatrolUnit.cs, Incident.cs, PatrolSpecialization.cs, OperationsConsole.cs, PatrolTeamPicker.cs, OperationsUi.cs, SituationPanelController.cs, IncidentWaveController.cs
+<!-- /CHECKPOINT -->
+
+---
+
+## Порядок запуска в Unity Editor (всё одним разом):
+
+1. **Tools → The Last Watch → P0 — Apply ALL** (AO + Occlusion + Pipeline) — если ещё не запущен
+2. **Tools → The Last Watch → P1 — Night Color Grading**
+3. **Tools → The Last Watch → P1 — LOD for props**
+4. **Tools → The Last Watch → P2 — Apply ALL**
+5. **Tools → The Last Watch → P3 — Apply ALL**
+6. **Tools → The Last Watch → P4 — Apply ALL (Forest + Desks + Quality)**
+7. **Tools → The Last Watch → P4 — Build macOS** (или «Apply ALL + Build macOS»)
+
+## Что делает P4_ApplyAll.cs (7 шагов):
+
+| Шаг | Скрипт | Что делает |
+|---|---|---|
+| 1 | `ForestUnderstoryPass` | Рельеф (~2.2m холмы), кусты, папоротники, ветки, пни, стволы |
+| 2 | `ReserveValleyUpgrade` | Густая долина и река |
+| 3 | `WorkstationDressing` | Столы башен: рация, карта, лампа, термос, бинокль (по референсам) |
+| 4 | `ReserveHardwareDetail` | Оборудование башен и придорожные здания |
+| 5 | `ReserveQualityUpgrade` | PBR-материалы поверхностей (PolyHaven) |
+| 6 | `ReserveCinematicArt` | Кинематографическое освещение и арт |
+| 7 | `ReserveWildlifePopulation` | Животные (лось, кабан, лиса) → треки на карте у Башни Б |
+
+## Аудит P4 — итог (всё реализовано):
+
+- **SurveillanceMonitor.cs** — 10 CCTV-каналов, HD 1280×720, панорама башни
+- **SecurityDashboard.cs** — 9 страниц мониторинга, все 9 секторов на карте
+- **OperationsConsole.cs** — меню [Карта/Журнал/Прожектора/Бригады/Время], 2 монитора
+- **BrigadePortraits.cs** — портреты бригад рендерятся из сцены через RenderTexture
+- **ReserveCoopSession.cs** — TCP-кооп Version=6, Север=хост, Юг=клиент
+- **ReserveSectors.cs** — 9 стабильных ID секторов
+- **DispatcherRadio.cs** — радиосвязь между башнями
+---
+
+## Session End: 20261211_014049
+### Uncommitted Changes
+Assets/Project/Core/Domain/Incident.cs
+Assets/Project/Core/Domain/PatrolSpecialization.cs
+Assets/Project/Core/Domain/PatrolUnit.cs
+Assets/Project/Networking/Bootstrap/IncidentWaveController.cs
+Assets/Project/Networking/Bootstrap/OperationsConsole.cs
+Assets/Project/Networking/Bootstrap/OperationsUi.cs
+Assets/Project/Networking/Bootstrap/PatrolTeamPicker.cs
+Assets/Project/Networking/Bootstrap/ReserveWeather.cs
+Assets/Project/Networking/Bootstrap/SituationPanelController.cs
+Assets/Settings/LastWatch/ReserveFoliage.shader
+Assets/Settings/LastWatch/ReserveFreshwater.shader
+Assets/TheLastWatcher/Generated/Materials/Roadside_AgedZinc.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_Foundation.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_OxideRed.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_SmokedGlazing.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_WeatheredBrick.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_WeatheredCedar.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_WeatheredGraphite.mat
+Assets/TheLastWatcher/Generated/Materials/WS_ConsoleFace.mat
+Assets/TheLastWatcher/Generated/Materials/WS_LedAmber.mat
+Assets/TheLastWatcher/Generated/Materials/WS_LedGreen.mat
+Assets/TheLastWatcher/Generated/Materials/WS_LedOff.mat
+Assets/TheLastWatcher/Generated/Materials/WS_LedRed.mat
+Assets/TheLastWatcher/Generated/Materials/WS_RedSegment.mat
+production/session-logs/.active-state.hash
+production/session-logs/compaction-log.txt
+production/session-logs/session-log.md
+production/session-state/active.md
+---
+
+## Archived Session State: 20261211_014348
+# Active Session State — The Last Watch / P4 финальный проход
+
+<!-- STATUS -->
+Epic:
+Feature:
+Task:
+<!-- /STATUS -->
+
+<!-- CHECKPOINT -->
+**Updated:** 2026-12-11
+**Branch:** main
+**Current task:** P6 выполнен — ambient audio + scene wiring
+**Next step:** Запустить в Unity Editor: P1 → P2 → P3 → P4 → P6 → Build
+**Blocked on:** Unity Editor должен быть открыт
+**Build status:** ✅ macOS build SUCCESS (exit 0) — ~/Desktop/The Last Watch.app обновлён с P0
+**P5 files:** PatrolUnit.cs, Incident.cs, PatrolSpecialization.cs, OperationsConsole.cs, PatrolTeamPicker.cs, OperationsUi.cs, SituationPanelController.cs, IncidentWaveController.cs
+**P6 files:** P6_SceneWiring.cs (NightVolume+WindDriver+Weather), P6_AmbienceSetup.cs (9 CC0 clips), P6_ApplyAll.cs
+<!-- /CHECKPOINT -->
+
+---
+
+## Порядок запуска в Unity Editor (всё одним разом):
+
+1. **Tools → The Last Watch → P0 — Apply ALL** (AO + Occlusion + Pipeline) — если ещё не запущен
+2. **Tools → The Last Watch → P1 — Night Color Grading**
+3. **Tools → The Last Watch → P1 — LOD for props**
+4. **Tools → The Last Watch → P2 — Apply ALL**
+5. **Tools → The Last Watch → P3 — Apply ALL**
+6. **Tools → The Last Watch → P4 — Apply ALL (Forest + Desks + Quality)**
+7. **Tools → The Last Watch → P4 — Build macOS** (или «Apply ALL + Build macOS»)
+
+## Что делает P4_ApplyAll.cs (7 шагов):
+
+| Шаг | Скрипт | Что делает |
+|---|---|---|
+| 1 | `ForestUnderstoryPass` | Рельеф (~2.2m холмы), кусты, папоротники, ветки, пни, стволы |
+| 2 | `ReserveValleyUpgrade` | Густая долина и река |
+| 3 | `WorkstationDressing` | Столы башен: рация, карта, лампа, термос, бинокль (по референсам) |
+| 4 | `ReserveHardwareDetail` | Оборудование башен и придорожные здания |
+| 5 | `ReserveQualityUpgrade` | PBR-материалы поверхностей (PolyHaven) |
+| 6 | `ReserveCinematicArt` | Кинематографическое освещение и арт |
+| 7 | `ReserveWildlifePopulation` | Животные (лось, кабан, лиса) → треки на карте у Башни Б |
+
+## Аудит P4 — итог (всё реализовано):
+
+- **SurveillanceMonitor.cs** — 10 CCTV-каналов, HD 1280×720, панорама башни
+- **SecurityDashboard.cs** — 9 страниц мониторинга, все 9 секторов на карте
+- **OperationsConsole.cs** — меню [Карта/Журнал/Прожектора/Бригады/Время], 2 монитора
+- **BrigadePortraits.cs** — портреты бригад рендерятся из сцены через RenderTexture
+- **ReserveCoopSession.cs** — TCP-кооп Version=6, Север=хост, Юг=клиент
+- **ReserveSectors.cs** — 9 стабильных ID секторов
+- **DispatcherRadio.cs** — радиосвязь между башнями
+---
+
+## Archived Session State: 20261211_015420
+# Active Session State — The Last Watch / P4 финальный проход
+
+<!-- STATUS -->
+Epic:
+Feature:
+Task:
+<!-- /STATUS -->
+
+<!-- CHECKPOINT -->
+**Updated:** 2026-12-11
+**Branch:** main
+**Current task:** P7 выполнен — foveated dynamic quality system
+**Next step:** Запустить в Unity Editor: P1 → P2 → P3 → P4 → P6 → P7 → Build
+**Blocked on:** Unity Editor должен быть открыт
+**Build status:** ✅ macOS build SUCCESS (exit 0) — ~/Desktop/The Last Watch.app обновлён с P0
+**P5 files:** PatrolUnit.cs, Incident.cs, PatrolSpecialization.cs, OperationsConsole.cs, PatrolTeamPicker.cs, OperationsUi.cs, SituationPanelController.cs, IncidentWaveController.cs
+**P6 files:** P6_SceneWiring.cs (NightVolume+WindDriver+Weather), P6_AmbienceSetup.cs (9 CC0 clips), P6_ApplyAll.cs
+<!-- /CHECKPOINT -->
+
+---
+
+## Порядок запуска в Unity Editor (всё одним разом):
+
+1. **Tools → The Last Watch → P0 — Apply ALL** (AO + Occlusion + Pipeline) — если ещё не запущен
+2. **Tools → The Last Watch → P1 — Night Color Grading**
+3. **Tools → The Last Watch → P1 — LOD for props**
+4. **Tools → The Last Watch → P2 — Apply ALL**
+5. **Tools → The Last Watch → P3 — Apply ALL**
+6. **Tools → The Last Watch → P4 — Apply ALL (Forest + Desks + Quality)**
+7. **Tools → The Last Watch → P4 — Build macOS** (или «Apply ALL + Build macOS»)
+
+## Что делает P4_ApplyAll.cs (7 шагов):
+
+| Шаг | Скрипт | Что делает |
+|---|---|---|
+| 1 | `ForestUnderstoryPass` | Рельеф (~2.2m холмы), кусты, папоротники, ветки, пни, стволы |
+| 2 | `ReserveValleyUpgrade` | Густая долина и река |
+| 3 | `WorkstationDressing` | Столы башен: рация, карта, лампа, термос, бинокль (по референсам) |
+| 4 | `ReserveHardwareDetail` | Оборудование башен и придорожные здания |
+| 5 | `ReserveQualityUpgrade` | PBR-материалы поверхностей (PolyHaven) |
+| 6 | `ReserveCinematicArt` | Кинематографическое освещение и арт |
+| 7 | `ReserveWildlifePopulation` | Животные (лось, кабан, лиса) → треки на карте у Башни Б |
+
+## Аудит P4 — итог (всё реализовано):
+
+- **SurveillanceMonitor.cs** — 10 CCTV-каналов, HD 1280×720, панорама башни
+- **SecurityDashboard.cs** — 9 страниц мониторинга, все 9 секторов на карте
+- **OperationsConsole.cs** — меню [Карта/Журнал/Прожектора/Бригады/Время], 2 монитора
+- **BrigadePortraits.cs** — портреты бригад рендерятся из сцены через RenderTexture
+- **ReserveCoopSession.cs** — TCP-кооп Version=6, Север=хост, Юг=клиент
+- **ReserveSectors.cs** — 9 стабильных ID секторов
+- **DispatcherRadio.cs** — радиосвязь между башнями
+---
+
+## Archived Session State: 20261211_020959
+# Active Session State — The Last Watch / P4 финальный проход
+
+<!-- STATUS -->
+Epic:
+Feature:
+Task:
+<!-- /STATUS -->
+
+<!-- CHECKPOINT -->
+**Updated:** 2026-12-11
+**Branch:** main
+**Current task:** P8 написан — густой непроходимый лес (80k деревьев + 5× подлесок + покрытие земли)
+**Next step:** Запустить в Unity Editor: P1→P2→P3→P4→P6→P7→P8→Build
+**Blocked on:** Unity Editor должен быть открыт
+**Build status:** ✅ macOS build SUCCESS (exit 0) — ~/Desktop/The Last Watch.app обновлён с P0
+**P5 files:** PatrolUnit.cs, Incident.cs, PatrolSpecialization.cs, OperationsConsole.cs, PatrolTeamPicker.cs, OperationsUi.cs, SituationPanelController.cs, IncidentWaveController.cs
+**P6 files:** P6_SceneWiring.cs (NightVolume+WindDriver+Weather), P6_AmbienceSetup.cs (9 CC0 clips), P6_ApplyAll.cs
+<!-- /CHECKPOINT -->
+
+---
+
+## Порядок запуска в Unity Editor (всё одним разом):
+
+1. **Tools → The Last Watch → P0 — Apply ALL** (AO + Occlusion + Pipeline) — если ещё не запущен
+2. **Tools → The Last Watch → P1 — Night Color Grading**
+3. **Tools → The Last Watch → P1 — LOD for props**
+4. **Tools → The Last Watch → P2 — Apply ALL**
+5. **Tools → The Last Watch → P3 — Apply ALL**
+6. **Tools → The Last Watch → P4 — Apply ALL (Forest + Desks + Quality)**
+7. **Tools → The Last Watch → P4 — Build macOS** (или «Apply ALL + Build macOS»)
+
+## Что делает P4_ApplyAll.cs (7 шагов):
+
+| Шаг | Скрипт | Что делает |
+|---|---|---|
+| 1 | `ForestUnderstoryPass` | Рельеф (~2.2m холмы), кусты, папоротники, ветки, пни, стволы |
+| 2 | `ReserveValleyUpgrade` | Густая долина и река |
+| 3 | `WorkstationDressing` | Столы башен: рация, карта, лампа, термос, бинокль (по референсам) |
+| 4 | `ReserveHardwareDetail` | Оборудование башен и придорожные здания |
+| 5 | `ReserveQualityUpgrade` | PBR-материалы поверхностей (PolyHaven) |
+| 6 | `ReserveCinematicArt` | Кинематографическое освещение и арт |
+| 7 | `ReserveWildlifePopulation` | Животные (лось, кабан, лиса) → треки на карте у Башни Б |
+
+## Аудит P4 — итог (всё реализовано):
+
+- **SurveillanceMonitor.cs** — 10 CCTV-каналов, HD 1280×720, панорама башни
+- **SecurityDashboard.cs** — 9 страниц мониторинга, все 9 секторов на карте
+- **OperationsConsole.cs** — меню [Карта/Журнал/Прожектора/Бригады/Время], 2 монитора
+- **BrigadePortraits.cs** — портреты бригад рендерятся из сцены через RenderTexture
+- **ReserveCoopSession.cs** — TCP-кооп Version=6, Север=хост, Юг=клиент
+- **ReserveSectors.cs** — 9 стабильных ID секторов
+- **DispatcherRadio.cs** — радиосвязь между башнями
+---
+
+## Archived Session State: 20261211_022214
+# Active Session State — The Last Watch / P4 финальный проход
+
+<!-- STATUS -->
+Epic:
+Feature:
+Task:
+<!-- /STATUS -->
+
+<!-- CHECKPOINT -->
+**Updated:** 2026-12-11
+**Branch:** main
+**Current task:** P9 написан — Atmospheric Life (частицы листьев/пыльцы/светлячков + detail distance 100m)
+**Next step:** Запустить в Unity Editor: P1→P2→P3→P4→P6→P7→P8→P9→Build
+**Blocked on:** Unity Editor должен быть открыт
+**Build status:** ✅ macOS build SUCCESS (exit 0) — ~/Desktop/The Last Watch.app обновлён с P0
+**P5 files:** PatrolUnit.cs, Incident.cs, PatrolSpecialization.cs, OperationsConsole.cs, PatrolTeamPicker.cs, OperationsUi.cs, SituationPanelController.cs, IncidentWaveController.cs
+**P6 files:** P6_SceneWiring.cs (NightVolume+WindDriver+Weather), P6_AmbienceSetup.cs (9 CC0 clips), P6_ApplyAll.cs
+<!-- /CHECKPOINT -->
+
+---
+
+## Порядок запуска в Unity Editor (всё одним разом):
+
+1. **Tools → The Last Watch → P0 — Apply ALL** (AO + Occlusion + Pipeline) — если ещё не запущен
+2. **Tools → The Last Watch → P1 — Night Color Grading**
+3. **Tools → The Last Watch → P1 — LOD for props**
+4. **Tools → The Last Watch → P2 — Apply ALL**
+5. **Tools → The Last Watch → P3 — Apply ALL**
+6. **Tools → The Last Watch → P4 — Apply ALL (Forest + Desks + Quality)**
+7. **Tools → The Last Watch → P4 — Build macOS** (или «Apply ALL + Build macOS»)
+
+## Что делает P4_ApplyAll.cs (7 шагов):
+
+| Шаг | Скрипт | Что делает |
+|---|---|---|
+| 1 | `ForestUnderstoryPass` | Рельеф (~2.2m холмы), кусты, папоротники, ветки, пни, стволы |
+| 2 | `ReserveValleyUpgrade` | Густая долина и река |
+| 3 | `WorkstationDressing` | Столы башен: рация, карта, лампа, термос, бинокль (по референсам) |
+| 4 | `ReserveHardwareDetail` | Оборудование башен и придорожные здания |
+| 5 | `ReserveQualityUpgrade` | PBR-материалы поверхностей (PolyHaven) |
+| 6 | `ReserveCinematicArt` | Кинематографическое освещение и арт |
+| 7 | `ReserveWildlifePopulation` | Животные (лось, кабан, лиса) → треки на карте у Башни Б |
+
+## Аудит P4 — итог (всё реализовано):
+
+- **SurveillanceMonitor.cs** — 10 CCTV-каналов, HD 1280×720, панорама башни
+- **SecurityDashboard.cs** — 9 страниц мониторинга, все 9 секторов на карте
+- **OperationsConsole.cs** — меню [Карта/Журнал/Прожектора/Бригады/Время], 2 монитора
+- **BrigadePortraits.cs** — портреты бригад рендерятся из сцены через RenderTexture
+- **ReserveCoopSession.cs** — TCP-кооп Version=6, Север=хост, Юг=клиент
+- **ReserveSectors.cs** — 9 стабильных ID секторов
+- **DispatcherRadio.cs** — радиосвязь между башнями
+---
+
+## Session End: 20261211_022602
+### Uncommitted Changes
+Assets/Project/Core/Domain/Incident.cs
+Assets/Project/Core/Domain/PatrolSpecialization.cs
+Assets/Project/Core/Domain/PatrolUnit.cs
+Assets/Project/Networking/Bootstrap/IncidentWaveController.cs
+Assets/Project/Networking/Bootstrap/OperationsConsole.cs
+Assets/Project/Networking/Bootstrap/OperationsUi.cs
+Assets/Project/Networking/Bootstrap/PatrolTeamPicker.cs
+Assets/Project/Networking/Bootstrap/ReserveFog.cs
+Assets/Project/Networking/Bootstrap/ReserveWeather.cs
+Assets/Project/Networking/Bootstrap/SituationPanelController.cs
+Assets/Settings/LastWatch/ReserveFoliage.shader
+Assets/Settings/LastWatch/ReserveFreshwater.shader
+Assets/TheLastWatcher/Generated/Materials/Roadside_AgedZinc.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_Foundation.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_OxideRed.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_SmokedGlazing.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_WeatheredBrick.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_WeatheredCedar.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_WeatheredGraphite.mat
+Assets/TheLastWatcher/Generated/Materials/WS_ConsoleFace.mat
+Assets/TheLastWatcher/Generated/Materials/WS_LedAmber.mat
+Assets/TheLastWatcher/Generated/Materials/WS_LedGreen.mat
+Assets/TheLastWatcher/Generated/Materials/WS_LedOff.mat
+Assets/TheLastWatcher/Generated/Materials/WS_LedRed.mat
+Assets/TheLastWatcher/Generated/Materials/WS_RedSegment.mat
+production/session-logs/.active-state.hash
+production/session-logs/compaction-log.txt
+production/session-logs/session-log.md
+production/session-state/active.md
+---
+
+## Session End: 20261211_023052
+### Uncommitted Changes
+Assets/Project/Core/Domain/Incident.cs
+Assets/Project/Core/Domain/PatrolSpecialization.cs
+Assets/Project/Core/Domain/PatrolUnit.cs
+Assets/Project/Networking/Bootstrap/IncidentWaveController.cs
+Assets/Project/Networking/Bootstrap/OperationsConsole.cs
+Assets/Project/Networking/Bootstrap/OperationsUi.cs
+Assets/Project/Networking/Bootstrap/PatrolTeamPicker.cs
+Assets/Project/Networking/Bootstrap/ReserveFog.cs
+Assets/Project/Networking/Bootstrap/ReserveWeather.cs
+Assets/Project/Networking/Bootstrap/SituationPanelController.cs
+Assets/Scenes/LastWatchPrototype.unity
+Assets/Settings/LastWatch/ReserveFoliage.shader
+Assets/Settings/LastWatch/ReserveFreshwater.shader
+Assets/TheLastWatcher/Generated/Materials/Roadside_AgedZinc.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_Foundation.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_OxideRed.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_SmokedGlazing.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_WeatheredBrick.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_WeatheredCedar.mat
+Assets/TheLastWatcher/Generated/Materials/Roadside_WeatheredGraphite.mat
+Assets/TheLastWatcher/Generated/Materials/WS_ConsoleFace.mat
+Assets/TheLastWatcher/Generated/Materials/WS_LedAmber.mat
+Assets/TheLastWatcher/Generated/Materials/WS_LedGreen.mat
+Assets/TheLastWatcher/Generated/Materials/WS_LedOff.mat
+Assets/TheLastWatcher/Generated/Materials/WS_LedRed.mat
+Assets/TheLastWatcher/Generated/Materials/WS_RedSegment.mat
+Assets/TheLastWatcher/Generated/Terrain/NorthernValleys_ValleyTerrain.asset
+production/session-logs/.active-state.hash
+production/session-logs/compaction-log.txt
+production/session-logs/session-log.md
+production/session-state/active.md
+---
+

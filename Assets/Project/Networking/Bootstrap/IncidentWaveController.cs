@@ -55,7 +55,7 @@ namespace TheLastWatch.Networking.Bootstrap
             while (true)
             {
                 yield return new WaitForSeconds(intervalSeconds);
-                if (root == null || root.SessionService.State != GameSessionState.Running)
+                if (root == null || root.Flood.Active || root.SessionService.State != GameSessionState.Running)
                 {
                     continue;
                 }

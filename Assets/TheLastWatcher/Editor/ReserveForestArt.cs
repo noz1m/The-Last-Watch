@@ -57,7 +57,7 @@ namespace TheLastWatcher.MapGen
             ConfigureLandmarks(map);
             ConfigureReferenceDetail(terrain, map);
             ConfigureBakedLighting();
-            SetAccessAndMist(terrain, map);
+            SetTowerAccess(terrain);
             BindDayNight(map);
 
             var weather = Object.FindAnyObjectByType<ReserveWeather>();
@@ -117,13 +117,13 @@ namespace TheLastWatcher.MapGen
         {
             var scene = EditorSceneManager.OpenScene(ScenePath);
             var terrain = Object.FindAnyObjectByType<Terrain>();
-            SetAccessAndMist(terrain, terrain.transform.parent);
+            SetTowerAccess(terrain);
             AssetDatabase.SaveAssets();
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
         }
 
-        private static void SetAccessAndMist(Terrain terrain, Transform map)
+        private static void SetTowerAccess(Terrain terrain)
         {
             var access = new[] { GameObject.Find("Tower approach").transform, GameObject.Find("South tower stairs").transform }
                 .Select(tower => Normalize(terrain, tower.position)).ToArray();
@@ -139,35 +139,6 @@ namespace TheLastWatcher.MapGen
                 EditorUtility.SetDirty(data);
             }
             Debug.Log($"FOREST TOWER ACCESS {instances.Length - kept.Length} instances cleared; {kept.Length} remain.");
-
-            var art = map.Find("Forest Art");
-            var material = MaterialAsset("Forest_LowMist", "The Last Watch/Reserve Low Mist");
-            var mesh = LWAssets.MeshAsset("Forest_LowMist");
-            var points = new List<Vector3>();
-            var uvs = new List<Vector2>();
-            var indices = new List<int>();
-            foreach (var right in new[] { Vector3.right, Vector3.forward })
-            {
-                var i = points.Count;
-                points.AddRange(new[] { -right * 28, right * 28, right * 28 + Vector3.up * 4.5f, -right * 28 + Vector3.up * 4.5f });
-                uvs.AddRange(new[] { Vector2.zero, Vector2.right, Vector2.one, Vector2.up });
-                indices.AddRange(new[] { i, i + 1, i + 2, i, i + 2, i + 3 });
-            }
-            mesh.Clear();
-            mesh.SetVertices(points);
-            mesh.SetUVs(0, uvs);
-            mesh.SetTriangles(indices, 0);
-            mesh.RecalculateBounds();
-            EditorUtility.SetDirty(mesh);
-            foreach (var site in map.Find("Campsites").Cast<Transform>()
-                .Concat(map.Find("Bridges").Cast<Transform>().Where(item => item.name.StartsWith("Footbridge", StringComparison.Ordinal))))
-            {
-                var offset = site.name.StartsWith("Footbridge", StringComparison.Ordinal) ? new Vector3(12,0,9) : new Vector3(9,0,33);
-                var position = site.position + offset;
-                position.y = terrain.GetPosition().y + terrain.SampleHeight(position);
-                var renderer = MeshPart(art, site.name + " low mist", mesh, material);
-                renderer.transform.SetPositionAndRotation(position, Quaternion.Euler(0, 23, 0));
-            }
         }
 
         public static void BakeOcclusion()
@@ -204,7 +175,7 @@ namespace TheLastWatcher.MapGen
             RenderSettings.ambientSkyColor = new Color(.53f,.62f,.69f);
             RenderSettings.ambientEquatorColor = new Color(.41f,.45f,.33f);
             RenderSettings.ambientGroundColor = new Color(.23f,.24f,.16f);
-            RenderSettings.fog = true;
+            RenderSettings.fog = false;
             RenderSettings.fogMode = FogMode.Exponential;
             RenderSettings.fogDensity = .00175f;
             RenderSettings.fogColor = new Color(.57f,.65f,.64f);

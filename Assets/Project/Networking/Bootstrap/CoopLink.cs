@@ -39,7 +39,7 @@ namespace TheLastWatch.Networking.Bootstrap
             var payload = Encoding.GetBytes(message);
             if (payload.Length == 0 || payload.Length > MaxFrameBytes || outgoing.Count >= QueueLimit)
             {
-                Close("Connection queue limit reached.");
+                Close("⟦common.connection_queue_limit_reached⟧");
                 return false;
             }
             outgoing.Enqueue(payload);
@@ -62,7 +62,7 @@ namespace TheLastWatch.Networking.Bootstrap
                 exception is ObjectDisposedException || exception is InvalidOperationException ||
                 exception is OperationCanceledException || exception is DecoderFallbackException)
             {
-                Close(exception is InvalidDataException ? "Invalid co-op message." : null);
+                Close(exception is InvalidDataException ? "⟦common.invalid_co_op_message⟧" : null);
             }
         }
 

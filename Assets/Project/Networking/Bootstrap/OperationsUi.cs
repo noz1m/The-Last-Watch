@@ -16,56 +16,56 @@ namespace TheLastWatch.Networking.Bootstrap
         private static readonly Color ButtonFill = new Color32(32, 47, 58, 255);
 
         /// <summary>
-        /// Russian player-facing sector names by stable sector ID: full form for CCTV and panels,
+        /// Localized sector names by stable sector ID: full form for CCTV and panels,
         /// short form for the map markers on tower A's left monitor.
         /// </summary>
-        /// <summary>Russian player-facing incident type name.</summary>
+        /// <summary>Localized incident type name.</summary>
         internal static string IncidentTypeName(IncidentType type) => type switch
         {
-            IncidentType.LostTourist => "Потерявшийся турист",
-            IncidentType.Fire => "Пожар",
-            IncidentType.FenceBreach => "Повреждение ограждения",
-            IncidentType.InjuredAnimal => "Раненое животное",
-            IncidentType.EquipmentFailure => "Отказ оборудования",
-            IncidentType.Trespass => "Нарушитель",
-            IncidentType.Poaching => "Браконьерство",
+            IncidentType.LostTourist => "⟦operationsUi.lost_hiker⟧",
+            IncidentType.Fire => "⟦operationsUi.fire⟧",
+            IncidentType.FenceBreach => "⟦operationsUi.fence_damage⟧",
+            IncidentType.InjuredAnimal => "⟦operationsUi.injured_animal⟧",
+            IncidentType.EquipmentFailure => "⟦operationsUi.equipment_failure⟧",
+            IncidentType.Trespass => "⟦operationsUi.trespasser⟧",
+            IncidentType.Poaching => "⟦operationsUi.poaching⟧",
             _ => type.ToString()
         };
 
-        /// <summary>Russian player-facing priority name; the same words as tower B's priority buttons.</summary>
+        /// <summary>Localized priority name; the same words as tower B's priority buttons.</summary>
         internal static string PriorityName(IncidentPriority priority) => priority switch
         {
-            IncidentPriority.Low => "Низкий",
-            IncidentPriority.Normal => "Обычный",
-            IncidentPriority.High => "Высокий",
-            _ => "Критический"
+            IncidentPriority.Low => "⟦operationsConsole.low⟧",
+            IncidentPriority.Normal => "⟦operationsConsole.normal⟧",
+            IncidentPriority.High => "⟦operationsConsole.high⟧",
+            _ => "⟦operationsConsole.critical⟧"
         };
 
-        /// <summary>Russian player-facing incident status for the maps; an unpublished incident is a raw signal that only tower B sees.</summary>
+        /// <summary>Localized incident status for the maps; an unpublished incident is a raw signal that only tower B sees.</summary>
         internal static string IncidentStatusName(Incident incident) => incident.Status switch
         {
-            IncidentStatus.Reported => incident.IsPublished ? "Ожидает бригаду" : "СИГНАЛ · ожидает публикации",
-            IncidentStatus.Escalated => "Эскалация · ожидает бригаду",
-            IncidentStatus.Assigned => "Бригада назначена",
-            _ => "Закрыто"
+            IncidentStatus.Reported => incident.IsPublished ? "⟦operationsUi.awaiting_team⟧" : "⟦operationsUi.signal_unpublished⟧",
+            IncidentStatus.Escalated => "⟦operationsUi.escalated_awaiting_team⟧",
+            IncidentStatus.Assigned => "⟦operationsUi.team_assigned⟧",
+            _ => "⟦operationsUi.closed⟧"
         };
 
         internal static readonly Dictionary<string, (string Full, string Short)> SectorNames = new()
         {
-            [ReserveSectors.NorthernWetlands] = ("Северные болота", "Болота"),
-            [ReserveSectors.SouthernForest] = ("Южный лес", "Южный лес"),
-            [ReserveSectors.SharedBorder] = ("Общая граница", "Граница"),
-            [ReserveSectors.EastCampground] = ("Восточный кемпинг", "Вост. кемпинг"),
-            [ReserveSectors.WestAccessRoad] = ("Западная дорога", "Зап. дорога"),
-            [ReserveSectors.RangerBase] = ("База егерей", "База егерей"),
-            [ReserveSectors.FireStation] = ("Пожарная часть", "Пожарная часть"),
-            [ReserveSectors.ForestLake] = ("Лесное озеро", "Лесное озеро"),
-            [ReserveSectors.RiverValley] = ("Речная долина", "Речная долина")
+            [ReserveSectors.NorthernWetlands] = ("⟦operationsUi.north_marshes⟧", "⟦operationsUi.marshes⟧"),
+            [ReserveSectors.SouthernForest] = ("⟦operationsUi.south_forest⟧", "⟦operationsUi.south_forest⟧"),
+            [ReserveSectors.SharedBorder] = ("⟦operationsUi.shared_boundary⟧", "⟦operationsUi.boundary⟧"),
+            [ReserveSectors.EastCampground] = ("⟦operationsUi.east_campground⟧", "⟦operationsUi.e_camp⟧"),
+            [ReserveSectors.WestAccessRoad] = ("⟦operationsUi.west_road⟧", "⟦operationsUi.w_road⟧"),
+            [ReserveSectors.RangerBase] = ("⟦operationsUi.ranger_base⟧", "⟦operationsUi.ranger_base⟧"),
+            [ReserveSectors.FireStation] = ("⟦operationsUi.fire_station⟧", "⟦operationsUi.fire_station⟧"),
+            [ReserveSectors.ForestLake] = ("⟦operationsUi.forest_lake⟧", "⟦operationsUi.forest_lake⟧"),
+            [ReserveSectors.RiverValley] = ("⟦operationsUi.river_valley⟧", "⟦operationsUi.river_valley⟧")
         };
 
         internal static RectTransform Rect(Transform parent, string name, Vector2 anchor, Vector2 position, Vector2 size)
         {
-            var node = new GameObject(name, typeof(RectTransform)).GetComponent<RectTransform>();
+            var node = new GameObject(LocalizationManager.HierarchyName(name), typeof(RectTransform)).GetComponent<RectTransform>();
             node.SetParent(parent, false);
             node.anchorMin = node.anchorMax = node.pivot = anchor;
             node.anchoredPosition = position;
@@ -103,7 +103,7 @@ namespace TheLastWatch.Networking.Bootstrap
             label.color = color;
             label.raycastTarget = false;
             label.supportRichText = false;
-            label.text = content;
+            label.SetLocalized(content);
             return label;
         }
 
@@ -138,6 +138,6 @@ namespace TheLastWatch.Networking.Bootstrap
             button.image.canvasRenderer.SetColor(button.interactable ? colors.normalColor : colors.disabledColor);
         }
 
-        internal static void Caption(Button button, string value) => button.GetComponentInChildren<Text>().text = value;
+        internal static void Caption(Button button, string value) => button.GetComponentInChildren<Text>().SetLocalized(value);
     }
 }

@@ -79,7 +79,7 @@ namespace TheLastWatch.Networking.Bootstrap
         {
             if (directionLabel != null)
             {
-                directionLabel.text = "Viewing: " + direction;
+                directionLabel.SetLocalized(direction switch { ObservationDirection.North => "⟦observationPanelController.north⟧", ObservationDirection.South => "⟦observationPanelController.south⟧", ObservationDirection.East => "⟦observationPanelController.east⟧", _ => "⟦observationPanelController.west⟧" });
             }
         }
 
@@ -92,7 +92,7 @@ namespace TheLastWatch.Networking.Bootstrap
             if (westButton != null) westButton.interactable = canSwitch;
             if (transitionLabel == null) return;
             transitionLabel.enabled = progress < 1f;
-            transitionLabel.text = "Camera: " + Mathf.RoundToInt(progress * 100f) + "%";
+            transitionLabel.SetLocalized("⟦observationPanelController.camera⟧" + Mathf.RoundToInt(progress * 100f) + "%");
         }
 
         private void UpdateSessionLabel(
@@ -107,18 +107,18 @@ namespace TheLastWatch.Networking.Bootstrap
         {
             if (sessionLabel != null)
             {
-                sessionLabel.text = state switch
+                sessionLabel.SetLocalized(state switch
                 {
-                    GameSessionState.NotStarted => "Shift ready",
-                    GameSessionState.Running => "Shift active",
-                    _ => "Shift complete"
-                };
+                    GameSessionState.NotStarted => "⟦observationPanelController.ready⟧",
+                    GameSessionState.Running => "⟦observationPanelController.on_duty⟧",
+                    _ => "⟦observationPanelController.shift_over⟧"
+                });
             }
 
             if (compactShiftControls)
             {
                 if (startButton != null) startButton.gameObject.SetActive(state != GameSessionState.Running);
-                if (finishButton != null) finishButton.gameObject.SetActive(state == GameSessionState.Running);
+                if (finishButton != null) finishButton.gameObject.SetActive(state == GameSessionState.Running && (!coop || !coop.GetComponent<GameCompositionRoot>().Flood.Active));
             }
             if (startButton != null)
             {
@@ -128,7 +128,7 @@ namespace TheLastWatch.Networking.Bootstrap
                 var caption = startButton.GetComponentInChildren<Text>();
                 if (caption != null)
                 {
-                    caption.text = state == GameSessionState.Finished ? "New Shift" : "Start Shift";
+                    caption.SetLocalized(state == GameSessionState.Finished ? "⟦observationPanelController.new_shift⟧" : "⟦observationPanelController.start_shift⟧");
                 }
             }
             if (finishButton != null) finishButton.interactable = state == GameSessionState.Running;
@@ -158,6 +158,7 @@ namespace TheLastWatch.Networking.Bootstrap
 
         private void FinishSession()
         {
+            if (coop && coop.GetComponent<GameCompositionRoot>().Flood.Active) return;
             if (coop == null || !coop.Relay(CoopAction.EndShift)) sessionService?.Finish();
         }
     }

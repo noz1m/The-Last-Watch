@@ -54,7 +54,7 @@ namespace TheLastWatch.Networking.Bootstrap
                 towerRoster = roster.Units.Where(unit => unit.Owner == tower)
                     .OrderBy(unit => unit.Id, StringComparer.Ordinal).ToArray();
             }
-            heading.text = tower + " Tower teams";
+            heading.SetLocalized(tower == TowerId.North ? "⟦patrolTeamPicker.tower_a_teams⟧" : "⟦patrolTeamPicker.tower_b_teams⟧");
             for (var index = 0; index < rows.Length; index++)
             {
                 var exists = index < towerRoster.Length;
@@ -63,7 +63,7 @@ namespace TheLastWatch.Networking.Bootstrap
                 var unit = towerRoster[index];
                 var picked = roster.FindAvailable(tower, unit.Type, PreferredId(tower, unit.Type)) == unit;
                 rows[index].interactable = unit.Status == PatrolUnitStatus.Available;
-                captions[index].text = $"{Caption(unit)}    {Status(unit, assignmentSector)}" + (picked ? "   ✓" : "");
+                captions[index].SetLocalized($"{Caption(unit)}    {Status(unit, assignmentSector)}" + (picked ? "   ✓" : ""));
             }
         }
 
@@ -80,20 +80,20 @@ namespace TheLastWatch.Networking.Bootstrap
 
         internal static string Role(PatrolUnitType type) => type switch
         {
-            PatrolUnitType.FireCrew           => "Fire",
-            PatrolUnitType.Maintenance        => "Technicians",
-            PatrolUnitType.SearchAndRescue    => "Search",
-            PatrolUnitType.WildlifeSpecialist => "Wildlife",
-            PatrolUnitType.Hunter             => "Hunters",
-            _                                => "Rangers"
+            PatrolUnitType.FireCrew           => "⟦operationsConsole.firefighters⟧",
+            PatrolUnitType.Maintenance        => "⟦operationsConsole.technicians⟧",
+            PatrolUnitType.SearchAndRescue    => "⟦operationsConsole.rescuers⟧",
+            PatrolUnitType.WildlifeSpecialist => "⟦operationsConsole.biologists⟧",
+            PatrolUnitType.Hunter             => "⟦operationsConsole.hunters⟧",
+            _                                => "⟦operationsConsole.rangers⟧"
         };
 
         private static string Status(PatrolUnit unit, Func<string, string> assignmentSector)
         {
-            if (unit.Status == PatrolUnitStatus.Available) return "Available";
-            if (unit.Status == PatrolUnitStatus.Unavailable) return "Unavailable";
+            if (unit.Status == PatrolUnitStatus.Available) return "⟦patrolTeamPicker.ready⟧";
+            if (unit.Status == PatrolUnitStatus.Unavailable) return "⟦patrolTeamPicker.unavailable⟧";
             var sector = assignmentSector(unit.AssignmentId);
-            return unit.HasArrived ? $"On site · {sector}" : $"ETA {Math.Ceiling(unit.TravelRemaining.TotalSeconds)}s · {sector}";
+            return unit.HasArrived ? $"⟦patrolTeamPicker.on_site¦{sector}⟧" : $"⟦patrolTeamPicker.eta_s¦{Math.Ceiling(unit.TravelRemaining.TotalSeconds)}¦{sector}⟧";
         }
     }
 }

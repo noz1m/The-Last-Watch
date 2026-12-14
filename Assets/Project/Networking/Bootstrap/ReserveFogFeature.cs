@@ -49,7 +49,6 @@ namespace TheLastWatch.Networking.Bootstrap
             public override void RecordRenderGraph(RenderGraph graph, ContextContainer frame)
             {
                 var fog = ReserveFog.Active;
-                var camera = frame.Get<UniversalCameraData>().camera;
                 var resources = frame.Get<UniversalResourceData>();
                 if (!fog || !resources.cameraDepthTexture.IsValid()) return;
 
@@ -58,11 +57,9 @@ namespace TheLastWatch.Networking.Bootstrap
                 using var builder = graph.AddRasterRenderPass<PassData>("Reserve volumetric fog", out var data);
                 data.Material = Material;
                 data.Properties = properties;
-                data.Optics = fog.Optics(camera);
+                data.Optics = fog.Optics;
                 data.Tint = fog.ScatteringColor;
                 builder.UseTexture(resources.cameraDepthTexture);
-                if (resources.mainShadowsTexture.IsValid())
-                    builder.UseTexture(resources.mainShadowsTexture);
                 builder.SetRenderAttachment(resources.activeColorTexture, 0, AccessFlags.ReadWrite);
                 builder.SetRenderFunc(static (PassData job, RasterGraphContext context) =>
                 {

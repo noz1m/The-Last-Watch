@@ -38,6 +38,27 @@ namespace TheLastWatch.Core.Domain.Tests
             );
         }
 
+        [TestCase(IncidentType.Fire, 8, false)]
+        [TestCase(IncidentType.LostTourist, 8, false)]
+        [TestCase(IncidentType.EquipmentFailure, 8, false)]
+        [TestCase(IncidentType.Fire, 30, true)]
+        [TestCase(IncidentType.Trespass, 8, true)]
+        public void FieldResponseDeadlineIncludesTravelButExcludesWork(IncidentType type, int travel, bool late)
+        {
+            var roster = new PatrolRoster();
+            roster.Add(new PatrolUnit("team", TowerId.North, PatrolSpecialization.RequiredFor(type)));
+            var sectors = new SectorRegistry();
+            ReserveSectors.AddMissingTo(sectors);
+            var coordinator = new IncidentCoordinator(roster, sectors, (_, _) => TimeSpan.FromSeconds(travel));
+            var call = new Incident("call", ReserveSectors.EastCampground, type);
+            coordinator.ReportFromTower(TowerId.North,call);
+            coordinator.AssignUnit(call.Id,"team");
+            coordinator.Advance(TimeSpan.FromSeconds(35), TimeSpan.FromSeconds(30));
+            coordinator.Advance(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30));
+            Assert.AreEqual(late, call.WasEscalated);
+            Assert.AreEqual(45, call.Age.TotalSeconds);
+        }
+
         [Test]
         public void TravellingPatrolDoesNotStopDeadlineOrLoseItsAssignment()
         {

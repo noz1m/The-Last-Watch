@@ -99,6 +99,7 @@ namespace TheLastWatcher.MapGen
                 AddCollision(installed.transform, "Lockers", new Vector3(4.36f,1.04f,1.53f), new Vector3(.73f,2.08f,1.03f));
                 AddCollision(installed.transform, "Refrigerator", new Vector3(4.33f,.735f,-.92f), new Vector3(.73f,1.47f,1.03f));
                 AddCollision(installed.transform, "Writing desk right", new Vector3(3.57f,.375f,3.64f), new Vector3(1.78f,.75f,.78f));
+                StationFurniture.FitWritingDesk(installed.transform.Find("Writing desk right"));
                 ReserveHardwareDetail.ClearWindowPanes(room);
                 Debug.Log($"Dispatch interior installed in {name}: {renderers.Length} material groups, {bounds.size} m");
             }

@@ -41,6 +41,7 @@ namespace TheLastWatch.Networking.Bootstrap
         private IEnumerator Start()
         {
             Directory.CreateDirectory(folder);
+            yield return Until(() => FindAnyObjectByType<ReserveCoopSession>() != null);
             yield return null;
             var coop = FindAnyObjectByType<ReserveCoopSession>();
             if (coop == null) { Log("no ReserveCoopSession in the scene"); Application.Quit(1); yield break; }
@@ -90,7 +91,7 @@ namespace TheLastWatch.Networking.Bootstrap
             {
                 Log($"guest asks to dispatch {unit.Id} (tower A) to {incident.Id}");
                 coop.Relay(CoopAction.Dispatch, incident.Id, unit.Id);
-                yield return Until(() => coop.Status.StartsWith("Хост отклонил"));
+                yield return Until(() => coop.Status.StartsWith("⟦reserveCoopSession.host_declined⟧"));
             }
 
             Log("guest status: " + coop.Status);

@@ -41,6 +41,8 @@ namespace TheLastWatch.Core.Domain
         public bool WasEscalated { get; private set; }
         /// <summary>False while the incident is a raw signal that only the coordinator (tower B) can see; true once published.</summary>
         public bool IsPublished { get; private set; } = true;
+        /// <summary>These teams perform and close their own field work after arrival.</summary>
+        public bool HasFieldResponse => Type is IncidentType.Fire or IncidentType.EquipmentFailure or IncidentType.LostTourist;
         public bool IsAwaitingDispatch => Status == IncidentStatus.Reported || Status == IncidentStatus.Escalated;
 
         public Incident(

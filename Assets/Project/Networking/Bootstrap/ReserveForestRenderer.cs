@@ -34,6 +34,8 @@ namespace TheLastWatch.Networking.Bootstrap
         private const float MinLodScale = .78f;
         private const float MaxLodScale = 1.22f;
         private const int CellsPerLeaf = 6;
+        private const int SecurityCacheEntries = 20;
+        private const int SecurityCacheMatrices = 32768;
         private const int OcclusionPatchSamples = 32;
         private const float OcclusionMinDistance = 220f;
         private float[,] occlusionFloor;
@@ -122,10 +124,24 @@ namespace TheLastWatch.Networking.Bootstrap
         private sealed class Cell
         {
             public Bounds Bounds;
-            public TreeDraw[][] Trees;
-            public Matrix4x4[][] Medium;
-            public Matrix4x4[][] Far;
+            public SpeciesGroup[] Groups;
             public Matrix4x4[] Horizon;
+        }
+
+        // Keep only occupied species. Cells beyond the terrain share an empty array.
+        private readonly struct SpeciesGroup
+        {
+            public readonly int Kind;
+            public readonly TreeDraw[] Trees;
+            public readonly Matrix4x4[] Medium, Far;
+
+            public SpeciesGroup(int kind, List<TreeDraw> trees, List<Matrix4x4> medium, List<Matrix4x4> far)
+            {
+                Kind = kind;
+                Trees = trees.ToArray();
+                Medium = medium?.ToArray() ?? System.Array.Empty<Matrix4x4>();
+                Far = far?.ToArray() ?? System.Array.Empty<Matrix4x4>();
+            }
         }
 
         private readonly struct TreeDraw
@@ -192,6 +208,38 @@ namespace TheLastWatch.Networking.Bootstrap
             public bool CastsShadows;
         }
 
+        private readonly struct CachedDraw
+        {
+            public readonly Batch Batch;
+            public readonly Bounds Bounds;
+            public readonly Matrix4x4[] Instances;
+
+            public CachedDraw(Batch batch)
+            {
+                Batch = batch;
+                Bounds = batch.Bounds;
+                Instances = new Matrix4x4[batch.Count];
+                System.Array.Copy(batch.Matrices, Instances, batch.Count);
+            }
+        }
+
+        private sealed class CachedSecurityView
+        {
+            public Matrix4x4 CullingMatrix;
+            public Vector3 LodDistances;
+            public List<CachedDraw> Draws;
+            public int MatrixCount;
+        }
+
+        // CCTV reuses fixed views. Matrices are capped independently of the number of camera poses.
+        private readonly List<CachedSecurityView> securityCache = new(SecurityCacheEntries);
+        private CachedSecurityView recordingSecurityView;
+        private int cachedSecurityMatrices;
+        private int securityCacheHits, securityCacheMisses;
+        private bool measureSecurityForest, bypassSecurityCache;
+        private int measuredSecurityViews;
+        private long securityForestTicks;
+
         private readonly Plane[] frustum = new Plane[6];
         private FastFrustum fastFrustum;
         private readonly Dictionary<Vector2Int, List<(Vector2 Center, float Radius)>> trunks = new();
@@ -253,6 +301,12 @@ namespace TheLastWatch.Networking.Bootstrap
                 WarmupForest();
             }
 
+            var grovePreview = System.Array.IndexOf(arguments, "-tower-grove-preview");
+            if (grovePreview >= 0 && grovePreview + 1 < arguments.Length)
+            {
+                yield return ReviewGroves(arguments[grovePreview + 1]);
+                yield break;
+            }
             var workstation = System.Array.IndexOf(arguments, "-workstation-benchmark");
             if (workstation >= 0 && workstation + 1 < arguments.Length)
             {
@@ -372,6 +426,55 @@ namespace TheLastWatch.Networking.Bootstrap
                         8f, prefix + $"-lookout-night-{i + 1}.png");
                     dayNight.SetNight(false);
                 }
+            }
+            var lightingReview = System.Array.IndexOf(arguments, "-reserve-lighting-review");
+            if (lightingReview >= 0 && lightingReview + 1 < arguments.Length)
+            {
+                player.enabled = false;
+                var prefix = arguments[lightingReview + 1];
+                var lighting = FindAnyObjectByType<ReserveDayNight>();
+                var tower = GameObject.Find("Prototype-Tower-Room").transform;
+                var camp = GameObject.Find("Camp_ForestLakeCamp").transform;
+                foreach (var night in new[] { false, true })
+                {
+                    lighting.SetNight(night);
+                    var phase = night ? "night" : "day";
+                    yield return CaptureRoadside(tower.TransformPoint(new Vector3(12,-2,12)),
+                        tower.position, 58f, prefix + "-tower-" + phase + ".png");
+                    var fire = camp.Find("Campfire");
+                    var eye = fire.position + new Vector3(-7,3,-9);
+                    eye.y = terrain.GetPosition().y + terrain.SampleHeight(eye) + 3f;
+                    yield return CaptureRoadside(eye, fire.position + Vector3.up, 55f,
+                        prefix + "-camp-" + phase + ".png");
+                }
+            }
+            var modelPreview = System.Array.IndexOf(arguments, "-built-environment-preview");
+            if (modelPreview >= 0 && modelPreview + 1 < arguments.Length)
+            {
+                player.enabled = false;
+                FindAnyObjectByType<ReserveDayNight>()?.SetNight(false);
+                var prefix = arguments[modelPreview + 1];
+                var camp = GameObject.Find("Camp_ForestLakeCamp").transform;
+                var engine = GameObject.Find("Engine 01 emerging from open bay").transform;
+                var lookout = GameObject.Find("Prototype-Tower-Room").transform;
+                var models = new[]
+                {
+                    ("car", camp.Find("Parking/Car"), new Vector3(4,2,5), .85f, 46f),
+                    ("engine", engine, new Vector3(6,3,8), 1.65f, 54f),
+                    ("tent", camp.Find("Tent"), new Vector3(3,1.45f,4), .75f, 50f),
+                    ("supply", camp.Find("Field supply station"), new Vector3(-1.3f,1.05f,-1.8f), .29f, 47f),
+                    ("motel", GameObject.Find("Room 101 courtyard entrance").transform,
+                        new Vector3(.7f,1.66f,5.7f), 1.3f, 56f),
+                    ("hearth", camp.Find("Campfire"), new Vector3(1.8f,1.4f,2.2f), .24f, 45f),
+                    ("tower", lookout, new Vector3(12,-2,12), 0f, 58f),
+                    ("building", GameObject.Find("Convenience store").transform, new Vector3(19,9,24), 3.1f, 55f),
+                };
+                foreach (var (name, model, offset, height, field) in models)
+                    yield return CaptureRoadside(model.TransformPoint(offset), model.position + Vector3.up * height,
+                        field, prefix + "-" + name + ".png");
+                var bridge = GameObject.Find("Footbridge_3").transform;
+                yield return CaptureRoadside(bridge.TransformPoint(new Vector3(0,1.6f,-7)),
+                    bridge.TransformPoint(new Vector3(0,.35f,4)), 54f, prefix + "-bridge.png");
             }
             var roadsidePreview = System.Array.IndexOf(arguments, "-roadside-preview");
             if (roadsidePreview >= 0 && roadsidePreview + 1 < arguments.Length)
@@ -530,10 +633,28 @@ namespace TheLastWatch.Networking.Bootstrap
             // Sit at tower A's desk and focus the right monitor, as a player does, so PreviewChannel shows the feed.
             var console = FindAnyObjectByType<OperationsConsole>();
             var monitor = FindAnyObjectByType<SurveillanceMonitor>();
-            if (!console || !monitor) yield break;
+            var player = FindAnyObjectByType<TowerPlayerController>();
+            var north = GameObject.Find("Prototype-Tower-Room");
+            if (!console || !monitor || !player || !north) yield break;
+            player.MoveToTower(north.transform, keepWalking: true);
             console.CaptureSeat(true);
+            monitor.OpenTowerScreen();
             yield return new WaitForSecondsRealtime(.8f);
-            for (var channel = 0; channel < Mathf.Min(monitor.ChannelCount, 10); channel++)
+            if (monitor.PanoramaReady)
+                ScreenCapture.CaptureScreenshot($"{prefix}-tower-panorama-1.png");
+            monitor.SelectTowerHalf(1);
+            yield return new WaitForSecondsRealtime(.8f);
+            if (monitor.PanoramaReady)
+                ScreenCapture.CaptureScreenshot($"{prefix}-tower-panorama-2.png");
+            console.CaptureChooser(false);
+            console.CaptureSeat(true);
+            yield return new WaitForSecondsRealtime(.65f);
+            if (!monitor.IsOpen)
+            {
+                Debug.LogError("CCTV review could not open the monitor.");
+                yield break;
+            }
+            for (var channel = 0; channel < monitor.ChannelCount; channel++)
             {
                 monitor.PreviewChannel(channel);
                 yield return new WaitForSecondsRealtime(.8f);
@@ -631,9 +752,9 @@ namespace TheLastWatch.Networking.Bootstrap
             var offset = direction * (6.35f / Mathf.Max(Mathf.Abs(direction.x), Mathf.Abs(direction.z)));
             var mount = from.GetComponentInChildren<TowerBinocularMount>();
             var eye = mount ? mount.View.position : from.position + offset + Vector3.up * 1.72f;
-            playerView.fieldOfView = mount ? 20f : 56f;
+            playerView.fieldOfView = mount ? TowerPlayerController.LookoutFov : 56f;
             playerView.transform.SetPositionAndRotation(eye,
-                Quaternion.LookRotation(to.position + Vector3.up * 5.3f - eye));
+                Quaternion.LookRotation(to.position + Vector3.up * 2f - eye));
             yield return new WaitForSecondsRealtime(.35f);
             ScreenCapture.CaptureScreenshot(file);
             yield return new WaitForSecondsRealtime(.5f);
@@ -698,6 +819,9 @@ namespace TheLastWatch.Networking.Bootstrap
             for (var frame = 0; frame < 60 && !surveillance.PanoramaReady && surveillance.CamerasPowered; frame++)
                 yield return null;
             surveillance.ResetFrameCost();
+            measuredSecurityViews = 0;
+            securityForestTicks = 0;
+            measureSecurityForest = true;
             frames.Clear();
             var switches = 0;
             var gpuFrames = new List<float>();
@@ -706,12 +830,20 @@ namespace TheLastWatch.Networking.Bootstrap
                 if (surveillance.ChannelCount > 0) surveillance.PreviewChannel(switches % surveillance.ChannelCount);
                 switches++;
             }, gpuFrames);
+            measureSecurityForest = false;
+            if (measuredSecurityViews > 0)
+            {
+                var average = securityForestTicks * 1000d / System.Diagnostics.Stopwatch.Frequency / measuredSecurityViews;
+                report.AppendLine($"cctv forest CPU: {measuredSecurityViews} submissions, mean {average:F3} ms");
+            }
             report.AppendLine(FrameStats("tower-A-cctv-switching", frames) +
                 $"; channels {surveillance.ChannelCount}, switches {switches}, access {surveillance.HasCameraAccess}, powered {surveillance.CamerasPowered}");
             report.AppendLine(FrameStats("tower-A-cctv-gpu", gpuFrames));
             var driverMiB = UnityEngine.Profiling.Profiler.GetAllocatedMemoryForGraphicsDriver() / (1024d * 1024d);
             if (driverMiB > 0d) report.AppendLine($"graphics driver allocated memory: {driverMiB:F1} MiB");
             report.AppendLine("cctv render cost: " + surveillance.FrameCostReport().Replace('\n', ' '));
+            report.AppendLine($"cctv forest cache: {securityCacheHits} hits, {securityCacheMisses} misses, " +
+                $"{cachedSecurityMatrices * 64 / 1024} KiB of instance matrices");
             if (captureFog)
             {
                 surveillance.PreviewChannel(surveillance.ChannelCount - 1);
@@ -778,10 +910,15 @@ namespace TheLastWatch.Networking.Bootstrap
                 $"median {(Rank(.5f) <= FrameBudgetMs ? "within" : "over")} budget, p95 {(Rank(.95f) <= FrameBudgetMs ? "within" : "over")} budget";
         }
 
+        private bool timingPlayer;
+        private double playerSubmitMs;
+
         internal IEnumerator Benchmark(string phase, System.Action<int> setPose = null)
         {
             for (var i = 0; i < 120; i++) yield return null;
             var frames = new double[360];
+            var submit = new double[frames.Length];
+            timingPlayer = true;
             var drawBatches = new int[frames.Length];
             var forestTriangles = new long[frames.Length];
             var drawCalls = new long[frames.Length];
@@ -799,12 +936,17 @@ namespace TheLastWatch.Networking.Bootstrap
                 yield return null;
                 var now = Time.realtimeSinceStartupAsDouble;
                 frames[i] = (now - start) * 1000;
+                submit[i] = playerSubmitMs;
                 drawBatches[i] = SubmittedBatches;
                 forestTriangles[i] = SubmittedTriangles;
                 if (drawRecorder.Valid) drawCalls[i] = drawRecorder.LastValue;
                 if (triangleRecorder.Valid) triangles[i] = triangleRecorder.LastValue;
                 start = now;
             }
+            timingPlayer = false;
+            var peak = System.Array.IndexOf(frames, frames.Max());
+            var peakSubmit = submit[peak];
+            System.Array.Sort(submit);
             var firstFrame = frames[0];
             var slowFrames = frames.Count(frame => frame > FrameBudgetMs);
             System.Array.Sort(frames);
@@ -824,6 +966,7 @@ namespace TheLastWatch.Networking.Bootstrap
                 $"forest cells tested {TestedForestCells}/{ForestCellCount}; " +
                 $"first {firstFrame:F2} ms, over 16.67 ms {slowFrames}/{frames.Length}{viewOptInfo}; " +
                 $"GC collections {System.GC.CollectionCount(0) - collections}, max GC alloc/frame {gcMax / 1024} KB; " +
+                $"forest CPU p95 {submit[341]:F3} ms, on slowest frame {peakSubmit:F3} ms; " +
                 $"PSO prewarmed {ReservePipelineWarmup.WarmedStateCount} in {ReservePipelineWarmup.WarmupMilliseconds:F0} ms.");
         }
 
@@ -832,7 +975,9 @@ namespace TheLastWatch.Networking.Bootstrap
             if (!GetComponent<ReserveViewOptimizer>())
                 gameObject.AddComponent<ReserveViewOptimizer>();
             if (!SystemInfo.supportsInstancing || !terrain) return;
-            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-legacy-forest") >= 0) return;
+            var arguments = System.Environment.GetCommandLineArgs();
+            if (System.Array.IndexOf(arguments, "-legacy-forest") >= 0) return;
+            bypassSecurityCache = System.Array.IndexOf(arguments, "-forest-no-cctv-cache") >= 0;
             if (cells == null && !BuildCells()) return;
             legacyTreeDistance = terrain.treeDistance;
             terrain.treeDistance = 0f;
@@ -843,6 +988,11 @@ namespace TheLastWatch.Networking.Bootstrap
         {
             if (ownsTerrainRendering && terrain) terrain.treeDistance = legacyTreeDistance;
             ownsTerrainRendering = false;
+            timingPlayer = false;
+            securityCache.Clear();
+            cachedSecurityMatrices = 0;
+            securityCacheHits = 0;
+            securityCacheMisses = 0;
         }
 
         private bool BuildCells()
@@ -980,16 +1130,20 @@ namespace TheLastWatch.Networking.Bootstrap
                 {
                     if (!IsLowland(instance.position.x, instance.position.z) ||
                         speciesBounds[kind].size.y * instance.heightScale < MinimumAdultHeight - .01f) continue;
-                    var trunkCell = TrunkCell(position.x, position.z);
-                    if (!trunks.TryGetValue(trunkCell, out var nearby))
-                        trunks.Add(trunkCell, nearby = new List<(Vector2, float)>(2));
-                    nearby.Add((new Vector2(position.x, position.z), Mathf.Clamp(instance.widthScale * .46f, .45f, MaximumTrunkRadius)));
+                    RegisterTrunk(position, instance.widthScale);
                     AdultTreeCount++;
                 }
                 var tiltX = isTree ? Mathf.Sin(rank * 1.73f) * 2f : 0f;
                 var tiltZ = isTree ? Mathf.Cos(rank * 2.37f) * 2f : 0f;
                 Add(position, Quaternion.Euler(tiltX, instance.rotation * Mathf.Rad2Deg, tiltZ),
                     new Vector3(instance.widthScale, instance.heightScale, instance.widthScale), kind, rank);
+            }
+
+            BuildGroves(prototypes, speciesBounds);
+            for (int i = 0; i < grove.Count; i++)
+            {
+                var tree = grove[i];
+                Add(tree.Root, tree.Rotation, tree.Scale, tree.Kind, instances.Length + i);
             }
 
             // Sample only the land faces of the existing visual horizon and leave its coastline open.
@@ -1029,9 +1183,7 @@ namespace TheLastWatch.Networking.Bootstrap
 
             cells = tiles.Select(pair => new Cell {
                 Bounds = pair.Value.bounds,
-                Trees = Freeze(pair.Value.trees),
-                Medium = Freeze(pair.Value.medium),
-                Far = Freeze(pair.Value.far),
+                Groups = PackSpecies(pair.Value.trees, pair.Value.medium, pair.Value.far),
                 Horizon = pair.Value.horizon?.ToArray() ?? System.Array.Empty<Matrix4x4>()
             }).ToArray();
             var nodes = new List<CullNode>();
@@ -1052,8 +1204,19 @@ namespace TheLastWatch.Networking.Bootstrap
             return true;
         }
 
-        private static T[][] Freeze<T>(List<T>[] buckets) =>
-            buckets.Select(bucket => bucket?.ToArray() ?? System.Array.Empty<T>()).ToArray();
+        private static SpeciesGroup[] PackSpecies(List<TreeDraw>[] trees, List<Matrix4x4>[] medium,
+            List<Matrix4x4>[] far)
+        {
+            int count = 0;
+            foreach (var group in trees)
+                if (group != null) count++;
+            if (count == 0) return System.Array.Empty<SpeciesGroup>();
+            var groups = new SpeciesGroup[count];
+            int next = 0;
+            for (int i = 0; i < trees.Length; i++)
+                if (trees[i] != null) groups[next++] = new SpeciesGroup(i, trees[i], medium[i], far[i]);
+            return groups;
+        }
 
         internal void WarmupForest()
         {
@@ -1099,6 +1262,7 @@ namespace TheLastWatch.Networking.Bootstrap
             finally
             {
                 Destroy(node);
+                target.Release();
                 Destroy(target);
             }
         }
@@ -1144,12 +1308,24 @@ namespace TheLastWatch.Networking.Bootstrap
             // As the field of view narrows, keep detail deeper in the small area seen through the optic.
             var magnification = playerView ? Mathf.InverseLerp(28f, 8f, playerView.fieldOfView) : 0f;
             var viewportDetail = playerView ? Mathf.Clamp(Mathf.Sqrt(playerView.pixelHeight / 720f), .9f, 1.22f) : 1f;
+            var beginSubmit = timingPlayer ? Time.realtimeSinceStartupAsDouble : 0d;
             DrawCamera(playerView, Mathf.Lerp(NearDistance, BinocularNearDistance, magnification) * viewportDetail,
                 Mathf.Lerp(MediumDistance, BinocularMediumDistance, magnification) * viewportDetail,
                 Mathf.Lerp(FarDistance, BinocularFarDistance, magnification), true);
+            if (timingPlayer) playerSubmitMs = (Time.realtimeSinceStartupAsDouble - beginSubmit) * 1000d;
             // Thumbnails need fewer geometric details than the selected HD channel.
             var securityDetail = securityView && securityView.targetTexture && securityView.targetTexture.width >= 1000;
+            if (!securityView || !securityView.isActiveAndEnabled) return;
+            if (!measureSecurityForest)
+            {
+                DrawCamera(securityView, securityDetail ? 30f : 14f, securityDetail ? 87f : 47f, 245f);
+                return;
+            }
+
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
             DrawCamera(securityView, securityDetail ? 30f : 14f, securityDetail ? 87f : 47f, 245f);
+            securityForestTicks += System.Diagnostics.Stopwatch.GetTimestamp() - started;
+            measuredSecurityViews++;
         }
 
         private void DrawCamera(Camera camera, float near, float medium, float limit, bool player = false, bool renderRequest = false)
@@ -1157,18 +1333,53 @@ namespace TheLastWatch.Networking.Bootstrap
             if (!camera || (!renderRequest && !camera.isActiveAndEnabled)) return;
             // This is the finalized pose for the current frame, including hard cuts and CCTV switches.
             // The same resident data is available in every direction. There is no streaming on a turn.
-            GeometryUtility.CalculateFrustumPlanes(camera, frustum);
+            var projection = camera.cullingMatrix;
+            var distances = new Vector3(near, medium, Mathf.Min(limit, camera.farClipPlane));
+            if (camera == securityView && !renderRequest && !bypassSecurityCache)
+            {
+                for (var i = 0; i < securityCache.Count; i++)
+                {
+                    var cached = securityCache[i];
+                    if (!cached.CullingMatrix.Equals(projection) || !cached.LodDistances.Equals(distances)) continue;
+                    securityCacheHits++;
+                    securityCache.RemoveAt(i);
+                    securityCache.Add(cached);
+                    foreach (var draw in cached.Draws)
+                        SubmitInstances(camera, draw.Batch, draw.Bounds, draw.Instances, draw.Instances.Length);
+                    return;
+                }
+                securityCacheMisses++;
+                recordingSecurityView = new CachedSecurityView
+                {
+                    CullingMatrix = projection,
+                    LodDistances = distances,
+                    Draws = new List<CachedDraw>(12)
+                };
+            }
+            GeometryUtility.CalculateFrustumPlanes(projection, frustum);
             fastFrustum.Update(frustum);
             var shadowDistance = camera.GetUniversalAdditionalCameraData().renderShadows
                 ? GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp
                     ? urp.shadowDistance : QualitySettings.shadowDistance
                 : 0f;
-            var view = new ForestView(camera, near, medium, Mathf.Min(limit, camera.farClipPlane), shadowDistance, player);
+            var view = new ForestView(camera, near, medium, distances.z, shadowDistance, player);
             VisitNode(0, view, false);
             for (var i = 0; i < batches.Length; i++)
                 if (batches[i] != null) Submit(camera, batches[i]);
             for (var i = 0; i < highNoShadowBatches.Length; i++)
                 if (highNoShadowBatches[i] != null) Submit(camera, highNoShadowBatches[i]);
+
+            var recorded = recordingSecurityView;
+            recordingSecurityView = null;
+            if (recorded == null || recorded.MatrixCount > SecurityCacheMatrices) return;
+            while (securityCache.Count > 0 && (securityCache.Count == SecurityCacheEntries ||
+                cachedSecurityMatrices + recorded.MatrixCount > SecurityCacheMatrices))
+            {
+                cachedSecurityMatrices -= securityCache[0].MatrixCount;
+                securityCache.RemoveAt(0);
+            }
+            securityCache.Add(recorded);
+            cachedSecurityMatrices += recorded.MatrixCount;
         }
 
         private void VisitNode(int index, in ForestView view, bool parentInside)
@@ -1280,34 +1491,59 @@ namespace TheLastWatch.Networking.Bootstrap
                 if (status == FrustumStatus.Outside) return;
                 inside = status == FrustumStatus.Inside;
             }
-            if (horizonBatch >= 0) Queue(view.Camera, batches[horizonBatch], cell.Bounds, cell.Horizon);
+            if (cell.Horizon.Length != 0)
+            {
+                var horizon = batches[horizonBatch];
+                if (inside) Queue(view.Camera, horizon, cell.Bounds, cell.Horizon);
+                else foreach (var matrix in cell.Horizon)
+                {
+                    var bounds = TransformBounds(horizon.MeshBounds, matrix);
+                    if (fastFrustum.Intersects(bounds)) AppendVisible(view.Camera, horizon, bounds, matrix);
+                }
+            }
+            if (cell.Groups.Length == 0) return;
+            // Only submit packed buckets when the entire cell lies within the frustum.
+            // At the boundary use conservative bounds enclosing all three tree LODs.
             if (nearest >= view.MediumSquared * MaxLodScale * MaxLodScale)
             {
-                for (var i = 0; i < cell.Far.Length; i++)
-                    Queue(view.Camera, batches[firstFar + i], cell.Bounds, cell.Far[i]);
+                foreach (var group in cell.Groups)
+                {
+                    if (group.Far.Length == 0) continue;
+                    var batch = batches[firstFar + group.Kind];
+                    if (inside)
+                    {
+                        Queue(view.Camera, batch, cell.Bounds, group.Far);
+                        continue;
+                    }
+                    for (int i = 0; i < group.Trees.Length; i++)
+                    {
+                        ref readonly var tree = ref group.Trees[i];
+                        if (tree.FarIndex >= 0 && fastFrustum.Intersects(tree.Bounds))
+                            AppendVisible(view.Camera, batch, tree.Bounds, group.Far[tree.FarIndex]);
+                    }
+                }
                 return;
             }
 
-            var delta = view.Eye - cell.Bounds.center;
-            var farthest = new Vector3(Mathf.Abs(delta.x), Mathf.Abs(delta.y), Mathf.Abs(delta.z)) + cell.Bounds.extents;
-            if (nearest >= view.NearSquared * MaxLodScale * MaxLodScale &&
-                farthest.sqrMagnitude < view.MediumSquared * MinLodScale * MinLodScale)
+            if (inside && nearest >= view.NearSquared * MaxLodScale * MaxLodScale)
             {
-                // The whole cell is safely in LOD1 distance. Submit its prepacked bucket in bulk.
-                for (var i = 0; i < cell.Medium.Length; i++)
-                    Queue(view.Camera, batches[firstMedium + i], cell.Bounds, cell.Medium[i]);
-                return;
+                var delta = view.Eye - cell.Bounds.center;
+                var farthest = new Vector3(Mathf.Abs(delta.x), Mathf.Abs(delta.y), Mathf.Abs(delta.z)) + cell.Bounds.extents;
+                if (farthest.sqrMagnitude < view.MediumSquared * MinLodScale * MinLodScale)
+                {
+                    foreach (var group in cell.Groups)
+                        Queue(view.Camera, batches[firstMedium + group.Kind], cell.Bounds, group.Medium);
+                    return;
+                }
             }
 
-            for (var kind = 0; kind < cell.Trees.Length; kind++)
-            {
-                var trees = cell.Trees[kind];
-                for (var i = 0; i < trees.Length; i++) DrawTree(cell, kind, trees[i], view, inside);
-            }
+            foreach (var group in cell.Groups)
+                for (var i = 0; i < group.Trees.Length; i++) DrawTree(group, group.Trees[i], view, inside);
         }
 
-        private void DrawTree(Cell cell, int kind, in TreeDraw tree, in ForestView view, bool cellInside)
+        private void DrawTree(in SpeciesGroup group, in TreeDraw tree, in ForestView view, bool cellInside)
         {
+            int kind = group.Kind;
             var distance = (tree.Bounds.center - view.Eye).sqrMagnitude;
             var useHigh = distance < view.NearSquared * tree.LodScaleSquared;
             if (!cellInside && !fastFrustum.Intersects(tree.Bounds))
@@ -1327,11 +1563,11 @@ namespace TheLastWatch.Networking.Bootstrap
             {
                 if (tree.MediumIndex >= 0)
                     AppendVisible(view.Camera, batches[firstMedium + kind], tree.Bounds,
-                        cell.Medium[kind][tree.MediumIndex]);
+                        group.Medium[tree.MediumIndex]);
             }
             else if (tree.FarIndex >= 0)
                 AppendVisible(view.Camera, batches[firstFar + kind], tree.Bounds,
-                    cell.Far[kind][tree.FarIndex]);
+                    group.Far[tree.FarIndex]);
         }
 
         private void AppendVisible(Camera camera, Batch batch, Bounds bounds, Matrix4x4 matrix)
@@ -1361,19 +1597,29 @@ namespace TheLastWatch.Networking.Bootstrap
         private void Submit(Camera camera, Batch batch)
         {
             if (batch.Count == 0) return;
+            if (recordingSecurityView != null)
+            {
+                recordingSecurityView.Draws.Add(new CachedDraw(batch));
+                recordingSecurityView.MatrixCount += batch.Count;
+            }
+            SubmitInstances(camera, batch, batch.Bounds, batch.Matrices, batch.Count);
+            batch.Count = 0;
+        }
+
+        private void SubmitInstances(Camera camera, Batch batch, Bounds bounds, Matrix4x4[] matrices, int count)
+        {
             for (var submesh = 0; submesh < batch.Materials.Length; submesh++)
             {
                 var parameters = new RenderParams(batch.Materials[submesh]) {
-                    camera = camera, worldBounds = batch.Bounds,
+                    camera = camera, worldBounds = bounds,
                     shadowCastingMode = batch.CastsShadows && camera != securityView ? ShadowCastingMode.On : ShadowCastingMode.Off,
                     receiveShadows = camera != securityView,
                     lightProbeUsage = LightProbeUsage.Off
                 };
-                Graphics.RenderMeshInstanced(parameters, batch.Mesh, submesh, batch.Matrices, batch.Count);
+                Graphics.RenderMeshInstanced(parameters, batch.Mesh, submesh, matrices, count);
                 SubmittedBatches++;
             }
-            SubmittedTriangles += batch.TriangleCount * batch.Count;
-            batch.Count = 0;
+            SubmittedTriangles += batch.TriangleCount * count;
         }
     }
 }

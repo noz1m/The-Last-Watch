@@ -10,8 +10,8 @@ using UnityEngine.UI;
 namespace TheLastWatch.Networking.Bootstrap
 {
     /// <summary>
-    /// Tower A's CCTV: ten reserve channels and the tower panorama on the right desk monitor.
-    /// Tower B has no camera access; every entry point checks <see cref="HasCameraAccess"/>.
+    /// Tower A's CCTV: eleven reserve channels and the tower panorama on the right desk monitor.
+    /// Both desks share camera channels and have independent power switches.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class SurveillanceMonitor : MonoBehaviour
@@ -25,19 +25,20 @@ namespace TheLastWatch.Networking.Bootstrap
         //  05 [RANGER VEHICLE PARKING]   -> RangerBase        «База егерей»
         //  06 [FIRE STATION GARAGES]     -> FireStation       «Пожарная часть»
         //  07 [MOTEL COURTYARD]          -> SharedBorder      «Общая граница»
-        //  08 [FOREST LAKE CAMPGROUND]   -> ForestLake        «Лесное озеро»
+        //  08 [FOREST LAKE NORTH]        -> ForestLake        «Лесное озеро»
         //  09 [RIVER VALLEY CAMPGROUND]  -> RiverValley       «Речная долина»
         //  10 [RESERVE OVERVIEW]         -> no sector         «Обзор заповедника»
+        //  11 [FOREST LAKE SOUTH]        -> ForestLake «Лесное озеро · II»
         private static readonly string[] ChannelSectors =
         {
             ReserveSectors.NorthernWetlands, ReserveSectors.SouthernForest, ReserveSectors.EastCampground,
             ReserveSectors.WestAccessRoad, ReserveSectors.RangerBase, ReserveSectors.FireStation,
-            ReserveSectors.SharedBorder, ReserveSectors.ForestLake, ReserveSectors.RiverValley, null
+            ReserveSectors.SharedBorder, ReserveSectors.ForestLake, ReserveSectors.RiverValley, null, ReserveSectors.ForestLake
         };
-        private const string OverviewChannelName = "Обзор заповедника";
+        private const string OverviewChannelName = "⟦operationsConsole.reserve_overview⟧";
         private const int SelectedFeedFps = 30;
-        private const int PreviewFeedWidth = 320;
-        private const int PreviewFeedHeight = 180;
+        private const int PreviewFeedWidth = 480;
+        private const int PreviewFeedHeight = 270;
         private const float ThumbnailWidth = 240f;
         private static readonly Vector2 ThumbnailSize = new(ThumbnailWidth, 135f);
         private const float ThumbnailStartX = 24f;
@@ -59,8 +60,8 @@ namespace TheLastWatch.Networking.Bootstrap
                 MaxMs = Math.Max(MaxMs, ms);
             }
 
-            public override string ToString() => Count == 0 ? "нет замеров"
-                : $"кадров {Count}, среднее {TotalMs / Count:F2} мс, максимум {MaxMs:F2} мс";
+            public override string ToString() => Count == 0 ? "⟦surveillanceMonitor.no_samples⟧"
+                : $"⟦surveillanceMonitor.frames_avg_ms_max_ms¦{Count}¦{TotalMs / Count:F2}¦{MaxMs:F2}⟧";
         }
 
         private RenderCost selectedCost = new(), thumbnailCost = new();
@@ -141,10 +142,13 @@ namespace TheLastWatch.Networking.Bootstrap
 
         private bool northPowered = true, southPowered = true;
         private bool thermalMode;
-        private Button thermalButton;
+        private Button thermalButton, focusButton;
+        private SurveillanceEvents events;
+        private static readonly Color AlertInk = new Color32(255, 188, 94, 255);
         private static readonly Color ThermalTint = new Color32(142, 255, 198, 255);
-        private bool powered => HasCameraAccess ? northPowered : southPowered;
-        public bool HasCameraAccess => !stations || stations.ActiveTower == TowerId.North;
+        private bool NorthDesk => !stations || stations.ActiveTower == TowerId.North;
+        private bool powered => NorthDesk ? northPowered : southPowered;
+        public bool HasCameraAccess => NorthDesk || stations.ActiveTower == TowerId.South;
         public bool CamerasPowered => powered;
         public bool ThermalMode => thermalMode && HasCameraAccess;
         public int ChannelCount => channels.Length;
@@ -210,6 +214,8 @@ namespace TheLastWatch.Networking.Bootstrap
                 previewButtons[i].onClick.AddListener(previewActions[i]);
             }
             feedCamera.enabled = false;
+            // UI lamps are useful from a lookout, but captions replace them on the recorder.
+            feedCamera.cullingMask &= ~(1 << LayerMask.NameToLayer("UI"));
             feedPanel.SetActive(false);
             RenderPipelineManager.beginCameraRendering += BeginTimedRender;
             RenderPipelineManager.endCameraRendering += EndTimedRender;
@@ -267,16 +273,35 @@ namespace TheLastWatch.Networking.Bootstrap
         private void LateUpdate()
         {
             feedCamera.enabled = false;
-            if (!deskActive || !rightMonitorFocused || !powered) return;
+            if (!deskActive || !powered) return;
             var now = Time.unscaledTimeAsDouble;
             if (!HasCameraAccess) return;
+            // Share the existing low resolution CCTV targets. Never schedule a second
+            // off-screen camera in the same frame.
+            if (!rightMonitorFocused)
+            {
+                if (now < nextFeedRender) return;
+                for (int i = 0; i < channels.Length; i++)
+                {
+                    int slot = (nextInRotation + i) % channels.Length;
+                    if (!channels[slot].deskImage || now < nextFrameTimes[slot]) continue;
+                    nextFeedRender = now + (feedRendered[slot] ? .24 : .06);
+                    RenderChannel(slot, now);
+                    nextInRotation = (slot + 1) % channels.Length;
+                    break;
+                }
+                return;
+            }
             if (towerScreen != null && towerScreen.gameObject.activeSelf)
             {
                 RenderPanoramaSlice(now);
                 return;
             }
+            if (events != null && events.Poll(now)) RefreshCaptions();
+            // At or below 30 FPS, reserve an occasional frame for overdue thumbnails.
+            bool thumbnailDue = now >= nextFeedRender + .08 && !IsTowerPanelOpen;
             // The selected feed has a dedicated HD target. Thumbnails share the same camera.
-            if (requestedChannel < 0 && IsOpen && now >= nextFrameTimes[ActiveChannel])
+            if (requestedChannel < 0 && IsOpen && !thumbnailDue && now >= nextFrameTimes[ActiveChannel])
             {
                 RenderChannel(ActiveChannel, now);
                 return;
@@ -314,10 +339,14 @@ namespace TheLastWatch.Networking.Bootstrap
         internal void AttachToMonitor(RectTransform monitor, Terrain ground)
         {
             terrain = ground;
+            events = new SurveillanceEvents(FindAnyObjectByType<GameCompositionRoot>(), ground, channels.Length);
             var recorder = (RectTransform)feedPanel.transform;
             recorder.SetParent(monitor, false);
             OperationsUi.Fill(recorder);
 
+            // A compact strip leaves the smoke column and the approach visible.
+            var header = (RectTransform)mainCaption.transform.parent;
+            header.anchorMin = new Vector2(.008f,.903f);
             var pictureHeight = SideThumbnailStep * (previewButtons.Length - 1) + ThumbnailSize.y;
             PlacePicture((RectTransform)recorder.Find("Selected feed"), ThumbnailStartX, MainPictureTop,
                 new Vector2(SideThumbnailX - ThumbnailStartX - ThumbnailGapX, pictureHeight));
@@ -365,16 +394,23 @@ namespace TheLastWatch.Networking.Bootstrap
             footer.anchorMin = new Vector2(.035f, .012f);
             footer.anchorMax = new Vector2(.685f, .083f);
             var instructions = footer.Find("Instructions")?.GetComponent<Text>();
-            if (instructions) instructions.text = "E · Назад к мониторам";
-            OperationsUi.Caption(nextButton, "Далее");
-            OperationsUi.Caption(closeButton, "Панорама башни");
+            if (instructions) instructions.SetLocalized("⟦surveillanceMonitor.e_back_to_monitors⟧");
+            OperationsUi.Caption(nextButton, "⟦surveillanceMonitor.next⟧");
+            OperationsUi.Caption(closeButton, "⟦surveillanceMonitor.tower_panorama⟧");
             PositionFooterButton(nextButton, -194, 112);
             PositionFooterButton(closeButton, -10, 174);
-            thermalButton = OperationsUi.Button(footer, "Тепловизор", new Rect(0, 0, 136, 40), ToggleThermalMode);
+            thermalButton = OperationsUi.Button(footer, "⟦surveillanceMonitor.thermal⟧", new Rect(0, 0, 136, 40), ToggleThermalMode);
             thermalButton.gameObject.name = "Thermal CCTV-Button";
             var thermalRect = (RectTransform)thermalButton.transform;
             thermalRect.anchorMin = thermalRect.anchorMax = thermalRect.pivot = Vector2.one;
             PositionFooterButton(thermalButton, -314, 136);
+            focusButton = OperationsUi.Button(footer, "⟦surveillanceEvents.overview⟧", new Rect(0, 0, 148, 40), CycleFocus);
+            focusButton.name = "CCTV incident focus";
+            var focusRect = (RectTransform)focusButton.transform;
+            focusRect.anchorMin = focusRect.anchorMax = focusRect.pivot = Vector2.one;
+            PositionFooterButton(focusButton, -460, 148);
+            OperationsUi.Style(focusButton, true);
+            focusButton.gameObject.SetActive(false);
             RefreshThermalVisuals();
 
             BuildTowerScreen(monitor);
@@ -402,15 +438,15 @@ namespace TheLastWatch.Networking.Bootstrap
             OperationsUi.Fill(towerScreen);
             towerScreen.gameObject.AddComponent<Image>().color = new Color32(12, 19, 25, 255);
             var header = OperationsUi.Panel(towerScreen, "Camera header", Vector2.up, new Vector2(18, -18), new Vector2(1244, 62));
-            OperationsUi.Label(header, "Камеры башни", new Rect(16, 8, 380, 44), 24, OperationsUi.Ink);
+            OperationsUi.Label(header, "⟦surveillanceMonitor.tower_cameras⟧", new Rect(16, 8, 380, 44), 24, OperationsUi.Ink);
             for (var i = 0; i < 2; i++)
             {
                 var half = i;
-                halfButtons[i] = OperationsUi.Button(header, $"Камера {i + 1} · 180°", new Rect(i == 0 ? 400 : 646, 12, 160, 38),
+                halfButtons[i] = OperationsUi.Button(header, $"⟦surveillanceMonitor.camera¦{i + 1}⟧", new Rect(i == 0 ? 400 : 646, 12, 160, 38),
                     () => SelectTowerHalf(half));
             }
             var video = OperationsUi.Panel(towerScreen, "Panorama image", Vector2.up, new Vector2(18, -94), new Vector2(1244, 542));
-            var positions = new[] { "Слева", "По центру", "Справа" };
+            var positions = new[] { "⟦surveillanceMonitor.left⟧", "⟦surveillanceMonitor.centre⟧", "⟦surveillanceMonitor.right⟧" };
             for (var i = 0; i < panoramaViews.Length; i++)
             {
                 var view = OperationsUi.Rect(video, $"Panorama slice {i + 1}", Vector2.up,
@@ -427,7 +463,7 @@ namespace TheLastWatch.Networking.Bootstrap
                 OperationsUi.Muted, TextAnchor.MiddleCenter);
             OperationsUi.Button(towerScreen, "15°  ›", new Rect(1141, 648, 92, 36), () => AdjustOrbit(15));
             ResetPanorama();
-            OperationsUi.Button(towerScreen, "Камеры заповедника", new Rect(1024, 30, 204, 38), ShowReserveScreen);
+            OperationsUi.Button(towerScreen, "⟦surveillanceMonitor.reserve_cameras⟧", new Rect(1024, 30, 204, 38), ShowReserveScreen);
         }
 
         internal void SetRightMonitorFocused(bool focused)
@@ -505,11 +541,11 @@ namespace TheLastWatch.Networking.Bootstrap
                 OperationsUi.Style(halfButtons[i], towerHalf == i);
                 halfButtons[i].interactable = powered;
             }
-            orbitBearing.text = $"АЗИМУТ {Mathf.Repeat(TowerSliceHeading(towerHalf, 1) + orbitOffset, 360):000}°";
-            var tower = !stations || stations.ActiveTower == TowerId.North ? "А" : "Б";
-            panoramaStatus.text = $"БАШНЯ {tower}   /   " + (!powered ? "ПИТАНИЕ ВЫКЛЮЧЕНО"
-                : !rightMonitorFocused ? "ВЫБЕРИТЕ ПРАВЫЙ МОНИТОР"
-                : $"КАМЕРА {towerHalf + 1}   ·   {(towerHalf == 0 ? "СЕВЕРО-ВОСТОЧНАЯ СТОРОНА" : "ЮГО-ЗАПАДНАЯ СТОРОНА")}   ·   180°");
+            orbitBearing.SetLocalized($"⟦surveillanceMonitor.bearing¦{Mathf.Repeat(TowerSliceHeading(towerHalf, 1) + orbitOffset, 360):000}⟧");
+            var tower = !stations || stations.ActiveTower == TowerId.North ? "⟦securityDashboard.a⟧" : "⟦securityDashboard.b⟧";
+            panoramaStatus.SetLocalized($"⟦surveillanceMonitor.tower¦{tower}⟧" + (!powered ? "⟦surveillanceMonitor.power_off⟧"
+                : !rightMonitorFocused ? "⟦surveillanceMonitor.select_right_monitor⟧"
+                : $"⟦ui.camera¦{towerHalf + 1}¦{(towerHalf == 0 ? "⟦ui.northeast_side⟧" : "⟦ui.southwest_side⟧")}⟧"));
         }
 
         // Three inward angles sample each 180° side. Render one angle per frame on the shared CCTV camera.
@@ -530,24 +566,10 @@ namespace TheLastWatch.Networking.Bootstrap
                 panoramaFeeds[bufferIndex] = target;
             }
 
-            var tower = stations.ActiveTowerTransform;
-            var center = tower.position;
-            var footing = terrain ? terrain.SampleHeight(center) + terrain.GetPosition().y : center.y - 16f;
-            var subject = new Vector3(center.x, (footing + center.y + 5.55f) * .5f, center.z);
-            var bearing = Quaternion.Euler(0, TowerSliceHeading(towerHalf, index) + orbitOffset, 0);
-            var eye = center + bearing * (Vector3.forward * 39f) + Vector3.up * 3.5f;
-            if (terrain) eye.y = Mathf.Max(eye.y, terrain.SampleHeight(eye) + terrain.GetPosition().y + 3f);
-            var rotation = Quaternion.LookRotation(subject - eye);
-            if (index == 1 && Mathf.Approximately(orbitOffset, 0f))
-            {
-                var slot = (stations.ActiveTower == TowerId.North ? 0 : 2) + towerHalf;
-                if (towerPoleViews != null && slot < towerPoleViews.Length && towerPoleViews[slot])
-                {
-                    eye = towerPoleViews[slot].position;
-                    rotation = towerPoleViews[slot].rotation;
-                }
-            }
-            feedCamera.transform.SetPositionAndRotation(eye, rotation);
+            var slot = (stations.ActiveTower == TowerId.North ? 0 : 2) + towerHalf;
+            var pole = towerPoleViews != null && slot < towerPoleViews.Length ? towerPoleViews[slot] : null;
+            var pose = TowerPanoramaPose(stations.ActiveTowerTransform, terrain, towerHalf, index, orbitOffset, pole);
+            feedCamera.transform.SetPositionAndRotation(pose.position, pose.rotation);
             var aspect = target.width / (float)target.height;
             feedCamera.targetTexture = target;
             feedCamera.aspect = aspect;
@@ -565,6 +587,20 @@ namespace TheLastWatch.Networking.Bootstrap
                 panoramaWriteBank = 1 - panoramaWriteBank;
                 panoramaRefreshAt = now + .12;
             }
+        }
+
+        public static Pose TowerPanoramaPose(Transform tower, Terrain terrain, int half, int slice, float offset, Transform pole)
+        {
+            if (slice == 1 && Mathf.Approximately(offset, 0f) && pole)
+                return new Pose(pole.position, pole.rotation);
+            var center = tower.position;
+            var footing = terrain ? terrain.SampleHeight(center) + terrain.GetPosition().y : center.y - 16f;
+            var subject = new Vector3(center.x, (footing + center.y + 5.55f) * .5f, center.z);
+            var bearing = Quaternion.Euler(0, TowerSliceHeading(half, slice) + offset, 0);
+            var eye = center + bearing * (Vector3.forward * 39f) + Vector3.up * 3.5f;
+            if (terrain) eye.y = Mathf.Max(eye.y, terrain.SampleHeight(eye) + terrain.GetPosition().y + 3f);
+            var rotation = Quaternion.LookRotation(subject - eye);
+            return new Pose(eye, rotation);
         }
 
         internal void SetDeskActive(bool active)
@@ -589,7 +625,7 @@ namespace TheLastWatch.Networking.Bootstrap
         }
         internal void ToggleDeskPower()
         {
-            if (deskActive) ApplyCameraPower(!powered);
+            ApplyCameraPower(!powered);
         }
 
         private void ToggleDispatch()
@@ -598,7 +634,7 @@ namespace TheLastWatch.Networking.Bootstrap
             dispatchPanel.alpha = show ? 1f : 0f;
             dispatchPanel.interactable = show;
             dispatchPanel.blocksRaycasts = show;
-            dispatchButtonLabel.text = show ? "Hide dispatch controls" : "Show dispatch controls";
+            dispatchButtonLabel.SetLocalized(show ? "⟦common.hide_dispatch_controls⟧" : "⟦common.show_dispatch_controls⟧");
         }
 
         internal void Toggle() => TogglePanel(feedPanel, toggleButton, generalChannels);
@@ -677,21 +713,50 @@ namespace TheLastWatch.Networking.Bootstrap
                 channelStripButtons[slot].interactable = powered;
                 channelStrip[slot].texture = powered && preview >= 0 && feedRendered[preview] ? feeds[preview] : null;
                 channelStrip[slot].color = powered && preview >= 0 && feedRendered[preview] ? Color.white : OperationsUi.Surface;
-                channelStripLabels[slot].text = preview >= 0 ? $"{preview + 1:00} · {ChannelName(preview)}" : "";
             }
             RefreshCaptions();
+        }
+
+        private void CycleFocus()
+        {
+            if (!powered || !HasCameraAccess || !IsOpen || events == null) return;
+            events.Cycle(ActiveChannel);
+            events.Poll(Time.unscaledTimeAsDouble);
+            requestedChannel = ActiveChannel;
+            RefreshCaptions();
+        }
+
+        private bool Alert(int channel) => powered && HasCameraAccess && events != null && events.HasAlert(channel);
+
+        private void ThumbnailCaption(Text label, int channel)
+        {
+            if (channel < 0) { label.SetLocalized(""); return; }
+            bool alert = Alert(channel);
+            label.color = alert ? AlertInk : OperationsUi.Ink;
+            label.SetLocalized(alert ? $"{channel+1:00} · {events.Title(channel)} · {ChannelName(channel)}"
+                : $"{channel+1:00} · {ChannelName(channel)}");
         }
 
         private void RefreshCaptions()
         {
             if (IsTowerPanelOpen)
             {
-                towerCaption.text = ChannelTitle(ActiveChannel, selectedFeedChannel == ActiveChannel);
+                towerCaption.SetLocalized(ChannelTitle(ActiveChannel, selectedFeedChannel == ActiveChannel));
                 return;
             }
-            mainCaption.text = ChannelTitle(ActiveChannel, selectedFeedChannel == ActiveChannel || feedRendered[ActiveChannel]);
+            bool alert = Alert(ActiveChannel);
+            mainCaption.color = alert ? AlertInk : OperationsUi.Ink;
+            mainCaption.SetLocalized(ChannelTitle(ActiveChannel, selectedFeedChannel == ActiveChannel || feedRendered[ActiveChannel])
+                + (alert ? $"    /    {events.Title(ActiveChannel)}   ·   {events.Detail(ActiveChannel)}" : ""));
+            if (focusButton)
+            {
+                focusButton.gameObject.SetActive(alert);
+                if (alert) OperationsUi.Caption(focusButton, events.ActionLabel(ActiveChannel));
+            }
+            for (var slot = 0; slot < channelStrip.Length && channelStripLabels[slot]; slot++)
+                ThumbnailCaption(channelStripLabels[slot],channelStripChannels[slot]);
             for (var slot = 0; slot < previews.Length; slot++)
-                previewCaptions[slot].text = ChannelTitle(previewChannels[slot], feedRendered[previewChannels[slot]]);
+                ThumbnailCaption(previewCaptions[slot],previewChannels[slot]);
         }
 
         internal void RefreshAccess()
@@ -702,7 +767,7 @@ namespace TheLastWatch.Networking.Bootstrap
             toggleButton.gameObject.SetActive(HasCameraAccess);
             if (towerToggle) towerToggle.gameObject.SetActive(HasCameraAccess && towerChannels != null && towerChannels.Length > 0);
             if (powerButton) powerButton.gameObject.SetActive(HasCameraAccess);
-            if (powerLabel) powerLabel.text = powered ? "Camera power: ON" : "Camera power: OFF";
+            if (powerLabel) powerLabel.SetLocalized(powered ? "⟦common.camera_power_on⟧" : "⟦common.camera_power_off⟧");
             for (var i = 0; i < channels.Length; i++)
             {
                 var image = channels[i].deskImage;
@@ -712,7 +777,7 @@ namespace TheLastWatch.Networking.Bootstrap
                 var strip = image.transform.parent && image.transform.parent.parent
                     ? image.transform.parent.parent.Find("Channel strip/Channel")?.GetComponent<Text>()
                     : null;
-                if (strip) strip.text = $"{i + 1:00} · {ChannelName(i)}";
+                if (strip) strip.SetLocalized($"{i + 1:00} · {ChannelName(i)}");
             }
             if (!HasCameraAccess) thermalMode = false;
             RefreshThermalVisuals();
@@ -739,7 +804,7 @@ namespace TheLastWatch.Networking.Bootstrap
         private void ApplyCameraPower(bool enabled)
         {
             if (powered == enabled) return;
-            if (HasCameraAccess) northPowered = enabled;
+            if (NorthDesk) northPowered = enabled;
             else southPowered = enabled;
             if (!enabled)
             {
@@ -749,9 +814,14 @@ namespace TheLastWatch.Networking.Bootstrap
             }
             if (feedPanel.activeSelf && HasCameraAccess)
                 SelectChannel(ActiveChannel);
-            if (powerLabel) powerLabel.text = powered ? "Camera power: ON" : "Camera power: OFF";
-            foreach (var channel in channels)
-                if (channel.deskImage) channel.deskImage.enabled = powered && HasCameraAccess;
+            if (powerLabel) powerLabel.SetLocalized(powered ? "⟦common.camera_power_on⟧" : "⟦common.camera_power_off⟧");
+            for (int i = 0; i < channels.Length; i++)
+            {
+                var image = channels[i].deskImage;
+                if (!image) continue;
+                image.enabled = powered && HasCameraAccess;
+                image.texture = image.enabled ? feeds[i] : null;
+            }
             ResetPanorama();
             RefreshCameraScreen();
         }
@@ -771,6 +841,7 @@ namespace TheLastWatch.Networking.Bootstrap
             feedCamera.transform.SetPositionAndRotation(mount.position, mount.rotation);
             feedCamera.fieldOfView = channels[channel].fieldOfView > 0f ? channels[channel].fieldOfView : defaultFieldOfView;
             feedCamera.farClipPlane = channels[channel].farClip > 0f ? channels[channel].farClip : standardFarClip;
+            events?.Frame(feedCamera, channel, full, now);
             feedCamera.targetTexture = full ? selectedFeed : feeds[channel];
             feedCamera.aspect = 16f / 9f;
             feedCamera.enabled = true;
@@ -793,7 +864,7 @@ namespace TheLastWatch.Networking.Bootstrap
                     if (previewChannels[slot] != channel) continue;
                     previews[slot].texture = feeds[channel];
                     previews[slot].color = Color.white;
-                    previewCaptions[slot].text = ChannelTitle(channel, true);
+                    ThumbnailCaption(previewCaptions[slot],channel);
                 }
                 for (var slot = 0; slot < channelStrip.Length && channelStrip[slot]; slot++)
                 {
@@ -820,16 +891,22 @@ namespace TheLastWatch.Networking.Bootstrap
         {
             if (!thermalButton) return;
             thermalButton.interactable = HasCameraAccess && powered;
-            OperationsUi.Caption(thermalButton, ThermalMode ? "Тепловизор: ВКЛ" : "Тепловизор");
+            OperationsUi.Caption(thermalButton, ThermalMode ? "⟦surveillanceMonitor.thermal_on⟧" : "⟦surveillanceMonitor.thermal⟧");
             OperationsUi.Style(thermalButton, ThermalMode);
         }
 
-        private static string ChannelName(int channel) => ChannelSectors[channel] == null
-            ? OverviewChannelName : OperationsUi.SectorNames[ChannelSectors[channel]].Full;
+        private static string ChannelName(int channel)
+        {
+            var sector = ChannelSectors[channel];
+            if (sector == null) return OverviewChannelName;
+            var name = OperationsUi.SectorNames[sector].Full;
+            if (sector != ReserveSectors.ForestLake) return name;
+            return name + (channel == ChannelForSector(sector) ? " · I" : " · II");
+        }
 
         /// <summary>«КАМ 03 · Восточный кемпинг · СИГНАЛ»; no power or no rendered frame reads «НЕТ СИГНАЛА».</summary>
         private string ChannelTitle(int channel, bool rendered) =>
-            $"КАМ {channel + 1:00} · {ChannelName(channel)} · {(powered && rendered ? (ThermalMode ? "ТЕПЛОВИЗОР" : "СИГНАЛ") : "НЕТ СИГНАЛА")}";
+            $"⟦ui.cam¦{channel + 1:00}¦{ChannelName(channel)}¦{(powered && rendered ? (ThermalMode ? "⟦ui.thermal⟧" : "⟦ui.signal_988⟧") : "⟦ui.no_signal⟧")}⟧";
 
         // Times the feed camera's own render (main-thread CPU: culling, recording, submit). GPU time is not included.
         private void BeginTimedRender(ScriptableRenderContext context, Camera camera)
@@ -859,9 +936,9 @@ namespace TheLastWatch.Networking.Bootstrap
         /// Average and maximum CPU cost of CCTV renders since the last <see cref="ResetFrameCost"/>,
         /// one line for the selected HD feed and one for the thumbnails.
         /// </summary>
-        internal string FrameCostReport() =>
-            "Стоимость рендера CCTV (время CPU основного потока на камеру, без GPU)\n" +
-            $"Выбранный канал {SelectedFeedWidth}x{SelectedFeedHeight}, до {SelectedFeedFps} кадров/с: {selectedCost}\n" +
-            $"Миниатюры {PreviewFeedWidth}x{PreviewFeedHeight}, раз в 0.75 с на канал: {thumbnailCost}\n";
+        internal string FrameCostReport() => LocalizationManager.Resolve(
+            "⟦surveillanceMonitor.cctv_render_cost_main_thread⟧" +
+            $"⟦surveillanceMonitor.selected_feed_x_up_to¦{SelectedFeedWidth}¦{SelectedFeedHeight}¦{SelectedFeedFps}¦{selectedCost}⟧" +
+            $"⟦surveillanceMonitor.previews_x_every_s_per¦{PreviewFeedWidth}¦{PreviewFeedHeight}¦{thumbnailCost}⟧");
     }
 }

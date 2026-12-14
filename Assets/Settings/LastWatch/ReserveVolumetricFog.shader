@@ -14,14 +14,13 @@ Shader "Hidden/The Last Watch/Reserve Volumetric Fog"
             #pragma target 3.5
             #pragma vertex Vert
             #pragma fragment Frag
-            #pragma multi_compile_fragment _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
             #include "ReserveFogLighting.hlsl"
 
             // x = extinction / metre, y = dense layer height (world metres),
-            // z = vertical falloff, w = number of integration steps.
+            // z = vertical falloff.
             float4 _ReserveFogOptics;
             half4 _ReserveFogTint;
 

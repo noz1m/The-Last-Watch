@@ -36,10 +36,10 @@ namespace TheLastWatch.Networking.Bootstrap
         {
             var online = session.PlayingOnline;
             var waiting = session.HasConnectionAttempt;
-            var buttonText = online ? session.Connected ? "Co-op · Connected" : "Co-op · Waiting" : "Co-op";
-            if (caption.text != buttonText) caption.text = buttonText;
+            var buttonText = online ? session.Connected ? "⟦common.co_op_connected⟧" : "⟦common.co_op_waiting⟧" : "⟦common.co_op⟧";
+            if (caption.text != buttonText) caption.SetLocalized(buttonText);
             if (!menu.activeSelf) return;
-            if (status.text != session.Status) status.text = session.Status;
+            if (status.text != session.Status) status.SetLocalized(session.Status);
             host.interactable = join.interactable = !online && !waiting;
             leave.interactable = online || waiting;
         }

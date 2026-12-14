@@ -27,12 +27,9 @@ namespace TheLastWatch.Networking.Bootstrap
             var scaler = GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1280, 720);
-            var background = OperationsUi.Rect(transform, "Loading background", Vector2.zero, Vector2.zero, Vector2.zero);
-            OperationsUi.Fill(background);
-            background.gameObject.AddComponent<Image>().color = new Color32(12, 20, 25, 255);
-            var text = OperationsUi.Rect(background, "Loading message", Vector2.one * .5f, Vector2.zero, new Vector2(460, 116));
-            OperationsUi.Label(text, "THE LAST WATCH", new Rect(0, 0, 460, 62), 40, OperationsUi.Ink, TextAnchor.MiddleCenter);
-            OperationsUi.Label(text, "Загрузка заповедника…", new Rect(0, 67, 460, 39), 20, OperationsUi.Accent, TextAnchor.MiddleCenter);
+            ReserveBackdrop.Add(transform);
+            var text = OperationsUi.Panel(transform, "Loading message", Vector2.zero, new Vector2(36, 36), new Vector2(350, 54));
+            OperationsUi.Label(text, "⟦reserveStartupScreen.loading_reserve⟧", new Rect(16, 4, 318, 46), 20, OperationsUi.Ink);
             yield return null;
             yield return null;
             Debug.Log($"Reserve startup screen ready at {Time.realtimeSinceStartupAsDouble:F2} s");

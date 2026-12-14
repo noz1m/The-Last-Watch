@@ -22,7 +22,7 @@ namespace TheLastWatch.Networking.Bootstrap
 
         public void FinishSession()
         {
-            Service.Finish();
+            if (!GetComponent<GameCompositionRoot>().Flood.Active) Service.Finish();
         }
     }
 }

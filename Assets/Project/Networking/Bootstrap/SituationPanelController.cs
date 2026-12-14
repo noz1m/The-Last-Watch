@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using System.Collections;
 using System.Text;
@@ -102,7 +103,7 @@ namespace TheLastWatch.Networking.Bootstrap
 
             var builder = new StringBuilder();
             situationLabel.supportRichText = true;
-            builder.Append("Available units: ")
+            builder.Append("⟦situationPanelController.teams_free⟧")
                 .Append(root.ObservationService.CountAvailable(tower))
                 .AppendLine();
 
@@ -110,17 +111,17 @@ namespace TheLastWatch.Networking.Bootstrap
             {
                 if (sector.CanBeObservedBy(tower))
                 {
-                    builder.Append(sector.Name)
+                    builder.Append(GetSectorCaption(sector.Id))
                         .Append(": <color=")
                         .Append(GetConditionColor(sector.Condition))
                         .Append(">")
-                        .Append(sector.Condition)
+                        .Append(sector.Condition switch { SectorCondition.Stable => "⟦situationPanelController.calm⟧", SectorCondition.Alert => "⟦situationPanelController.alert⟧", SectorCondition.Damaged => "⟦situationPanelController.damage⟧", SectorCondition.Critical => "⟦situationPanelController.critical⟧", _ => "⟦situationPanelController.lost⟧" })
                         .Append("</color>")
                         .AppendLine();
                 }
             }
 
-            situationLabel.text = builder.ToString();
+            situationLabel.SetLocalized(builder.ToString());
 
             if (incidentsLabel != null)
             {
@@ -142,18 +143,20 @@ namespace TheLastWatch.Networking.Bootstrap
                             var unit = root.Patrols.Get(incident.AssignedUnitId);
                             incidentsBuilder.Append(" · ").Append(PatrolTeamPicker.Caption(unit));
                             incidentsBuilder.Append(unit.HasArrived
-                                ? "  On site"
-                                : "  ETA " + Math.Ceiling(unit.TravelRemaining.TotalSeconds) + "s");
+                                ? "  " + (root.Teams.Status(incident.Id) ?? "⟦operationsWorkspace.on_site⟧")
+                                : "⟦situationPanelController.eta⟧" + Math.Ceiling(unit.TravelRemaining.TotalSeconds) + "⟦situationPanelController.s⟧");
                         }
                         incidentsBuilder.Append(incident.WasEscalated
-                            ? "  <color=#FF5A5F>LATE</color>"
-                            : "  Due " + Math.Max(0, Math.Ceiling((deadline - incident.Age).TotalSeconds)) + "s");
+                            ? "⟦situationPanelController.color_ff_a_f_overdue⟧"
+                            : incident.HasFieldResponse && incident.Status == IncidentStatus.Assigned &&
+                              root.Patrols.Get(incident.AssignedUnitId).HasArrived ? "⟦situationPanelController.on_time⟧"
+                            : "⟦situationPanelController.remaining⟧" + Math.Max(0, Math.Ceiling((deadline - incident.Age).TotalSeconds)) + "⟦situationPanelController.s⟧");
                         incidentsBuilder.AppendLine();
                     }
                 }
 
-                incidentsLabel.text = activeCalls == 0 ? "No active incidents" : incidentsBuilder.ToString();
-                if (callsTabLabel != null) callsTabLabel.text = $"Calls ({activeCalls})";
+                incidentsLabel.SetLocalized(activeCalls == 0 ? "⟦situationPanelController.no_active_calls⟧" : incidentsBuilder.ToString());
+                if (callsTabLabel != null) callsTabLabel.SetLocalized($"⟦situationPanelController.calls¦{activeCalls}⟧");
             }
 
             if (assistanceLabel != null)
@@ -171,9 +174,9 @@ namespace TheLastWatch.Networking.Bootstrap
                         var team = request.Status == AssistanceRequestStatus.Accepted
                             ? PatrolTeamPicker.Caption(root.Patrols.Get(request.AssignedUnitId))
                             : PatrolTeamPicker.Role(PatrolSpecialization.RequiredFor(incident.Type));
-                        assistanceBuilder.Append(request.RequestingTower)
+                        assistanceBuilder.Append(request.RequestingTower == TowerId.North ? "⟦securityDashboard.a⟧" : "⟦securityDashboard.b⟧")
                             .Append(" → ")
-                            .Append(request.TargetTower)
+                            .Append(request.TargetTower == TowerId.North ? "⟦securityDashboard.a⟧" : "⟦securityDashboard.b⟧")
                             .Append(" · ")
                             .Append(team)
                             .Append(" / ")
@@ -182,8 +185,8 @@ namespace TheLastWatch.Networking.Bootstrap
                     }
                 }
 
-                assistanceLabel.text = activeRequests == 0 ? "No active assistance requests" : assistanceBuilder.ToString();
-                if (radioTabLabel != null) radioTabLabel.text = activeRequests == 0 ? "Help" : $"Help ({activeRequests})";
+                assistanceLabel.SetLocalized(activeRequests == 0 ? "⟦situationPanelController.no_help_requests⟧" : assistanceBuilder.ToString());
+                if (radioTabLabel != null) radioTabLabel.SetLocalized(activeRequests == 0 ? "⟦operationsWorkspace.radio⟧" : $"⟦situationPanelController.radio¦{activeRequests}⟧");
             }
 
             UpdateActionAvailability(selectedIncident);
@@ -193,12 +196,12 @@ namespace TheLastWatch.Networking.Bootstrap
                     root.Session,
                     root.IncidentService.Incidents
                 );
-                outcomeLabel.text = outcome.Status == ShiftOutcomeStatus.InProgress
+                outcomeLabel.SetLocalized(outcome.Status == ShiftOutcomeStatus.InProgress
                     ? string.Empty
-                    : outcome.Status + " | Score: " + outcome.Score +
-                        " | Resolved: " + outcome.ResolvedIncidents +
-                        " | Open: " + outcome.UnresolvedIncidents +
-                        " | Late: " + outcome.EscalatedIncidents;
+                    : (outcome.Status == ShiftOutcomeStatus.Success ? "⟦shift.success⟧" : "⟦shift.failed⟧") + "⟦shift.score⟧" + outcome.Score +
+                        "⟦shift.resolved⟧" + outcome.ResolvedIncidents +
+                        "⟦shift.open⟧" + outcome.UnresolvedIncidents +
+                        "⟦shift.late⟧" + outcome.EscalatedIncidents);
             }
         }
 
@@ -216,9 +219,9 @@ namespace TheLastWatch.Networking.Bootstrap
                 if (completeHelpButton != null) completeHelpButton.interactable = false;
                 if (actionHintLabel != null)
                 {
-                    actionHintLabel.text = root.SessionService.State == GameSessionState.NotStarted
-                        ? "Start a shift and resolve the incidents."
-                        : "Press New Shift to play again.";
+                    actionHintLabel.SetLocalized(root.SessionService.State == GameSessionState.NotStarted
+                        ? "⟦common.start_a_shift_and_resolve⟧"
+                        : "⟦common.press_new_shift_to_play⟧");
                 }
                 return;
             }
@@ -263,7 +266,7 @@ namespace TheLastWatch.Networking.Bootstrap
                 acceptHelpButton.interactable = incomingUnit != null;
                 var label = acceptHelpButton.GetComponentInChildren<Text>(true);
                 if (label != null)
-                    label.text = incomingUnit == null ? "Accept Help" : "Send " + PatrolTeamPicker.Caption(incomingUnit);
+                    label.SetLocalized(incomingUnit == null ? "⟦operationsFlood.accept⟧" : "⟦situationPanelController.send⟧" + PatrolTeamPicker.Caption(incomingUnit));
             }
 
             var hasArrivedHelp = TryGetArrivedHelp(out _);
@@ -274,15 +277,15 @@ namespace TheLastWatch.Networking.Bootstrap
 
             if (actionHintLabel != null)
             {
-                actionHintLabel.text = !hasOpenIncident
+                actionHintLabel.SetLocalized(!hasOpenIncident
                     ? (HasActiveIncidents()
                         ? (hasArrivedPatrol || hasArrivedHelp
-                            ? "Patrol on site. Confirm completion."
-                            : "Check patrol ETAs on the incident board.")
-                        : "Clear to finish the shift.")
-                    : $"Selected: {GetIncidentTitle(selectedIncident.Type)} / {GetSectorCaption(selectedIncident.SectorId)} · " +
+                            ? "⟦situationPanelController.team_on_site_confirm_completion⟧"
+                            : "⟦situationPanelController.check_arrival_time_under_calls⟧")
+                        : "⟦situationPanelController.you_can_end_the_shift⟧")
+                    : $"⟦situationPanelController.selected¦{GetIncidentTitle(selectedIncident.Type)}¦{GetSectorCaption(selectedIncident.SectorId)}⟧" +
                       (selectedUnit != null ? PatrolTeamPicker.Caption(selectedUnit)
-                          : PatrolTeamPicker.Role(PatrolSpecialization.RequiredFor(selectedIncident.Type)) + " busy");
+                          : PatrolTeamPicker.Role(PatrolSpecialization.RequiredFor(selectedIncident.Type)) + "⟦situationPanelController.busy⟧"));
             }
         }
 
@@ -387,7 +390,7 @@ namespace TheLastWatch.Networking.Bootstrap
             try
             {
                 request = root.AssistanceService.GetAcceptedFor(tower);
-                return root.Patrols.Get(request.AssignedUnitId).HasArrived;
+                return root.Patrols.Get(request.AssignedUnitId).HasArrived && !root.Teams.Busy(request.IncidentId);
             }
             catch (InvalidOperationException)
             {
@@ -407,7 +410,7 @@ namespace TheLastWatch.Networking.Bootstrap
             {
                 notificationSource.PlayOneShot(criticalIncidentClip);
             }
-            if (shouldNotifyCritical) ShowNotification("CRITICAL: " + GetIncidentTitle(incident.Type));
+            if (shouldNotifyCritical) ShowNotification("⟦common.critical⟧" + GetIncidentTitle(incident.Type));
         }
 
         private void RefreshAfterAssistanceChange(AssistanceRequest request)
@@ -417,7 +420,7 @@ namespace TheLastWatch.Networking.Bootstrap
             {
                 notificationSource.PlayOneShot(assistanceClip);
             }
-            ShowNotification("ASSISTANCE: " + request.Status);
+            ShowNotification("⟦common.assistance⟧" + (request.Status == AssistanceRequestStatus.Accepted ? "⟦help.accepted⟧" : request.Status == AssistanceRequestStatus.Requested ? "⟦help.requested⟧" : "⟦help.completed⟧"));
         }
 
         private void RefreshAfterSessionChange(
@@ -440,12 +443,12 @@ namespace TheLastWatch.Networking.Bootstrap
 
         private void NotifyPatrolArrival(Incident incident)
         {
-            ShowNotification("PATROL ON SITE: " + GetSectorCaption(incident.SectorId));
+            ShowNotification("⟦common.patrol_on_site⟧" + GetSectorCaption(incident.SectorId));
         }
 
         private IEnumerator ShowNotificationRoutine(string message)
         {
-            notificationLabel.text = message;
+            notificationLabel.SetLocalized(message);
             notificationLabel.enabled = true;
             yield return new WaitForSeconds(notificationDuration);
             notificationLabel.enabled = false;
@@ -511,7 +514,7 @@ namespace TheLastWatch.Networking.Bootstrap
             {
                 var incident = root.Incidents.GetIncident(unit.AssignmentId);
                 root.IncidentService.Resolve(incident.Id);
-                ShowNotification("SECTOR CHECKED: " + GetSectorCaption(incident.SectorId));
+                ShowNotification("⟦common.sector_checked⟧" + GetSectorCaption(incident.SectorId));
             }
         }
 
@@ -521,7 +524,7 @@ namespace TheLastWatch.Networking.Bootstrap
             foreach (var unit in root.Patrols.Units)
             {
                 if (unit.Owner != owner || !unit.HasArrived ||
-                    IsAssistancePatrol(unit.Id))
+                    root.Teams.Busy(unit.AssignmentId) || IsAssistancePatrol(unit.Id))
                 {
                     continue;
                 }
@@ -617,6 +620,7 @@ namespace TheLastWatch.Networking.Bootstrap
             switch (action)
             {
                 case CoopAction.EndShift:
+                    if (root.Flood.Active) return false;
                     root.SessionService.Finish();
                     return true;
                 case CoopAction.SetPriority:
@@ -635,12 +639,15 @@ namespace TheLastWatch.Networking.Bootstrap
                     root.IncidentService.Publish(owner, relatedId, published);
                     return true;
                 case CoopAction.Dispatch:
+                    if (root.Flood.Active && owner != TowerId.North) return false;
                     if (string.IsNullOrEmpty(relatedId) || string.IsNullOrEmpty(unitId)) return false;
                     root.IncidentService.AssignUnit(owner, relatedId, unitId);
                     return true;
                 case CoopAction.CompletePatrol:
-                    var patrol = FindPatrolToComplete(owner);
-                    if (patrol == null) return false;
+                    var patrol = string.IsNullOrEmpty(relatedId)
+                        ? FindPatrolToComplete(owner)
+                        : root.Patrols.Units.FirstOrDefault(u => u.Owner == owner && u.AssignmentId == relatedId);
+                    if (patrol == null || !patrol.HasArrived || root.Teams.Busy(patrol.AssignmentId)) return false;
                     root.IncidentService.Resolve(patrol.AssignmentId);
                     return true;
                 case CoopAction.RequestHelp:
@@ -656,7 +663,7 @@ namespace TheLastWatch.Networking.Bootstrap
                     return true;
                 case CoopAction.CompleteHelp:
                     var accepted = root.AssistanceService.GetAcceptedFor(owner);
-                    if (!root.Patrols.Get(accepted.AssignedUnitId).HasArrived) return false;
+                    if (!root.Patrols.Get(accepted.AssignedUnitId).HasArrived || root.Teams.Busy(accepted.IncidentId)) return false;
                     root.AssistanceService.Complete(accepted.Id);
                     return true;
                 default:
@@ -670,16 +677,16 @@ namespace TheLastWatch.Networking.Bootstrap
             {
                 northTowerButton.interactable = coop == null || !coop.PlayingOnline;
                 northTowerButton.image.color = tower == TowerId.North
-                    ? new Color(0.2f, 0.7f, 1f)
-                    : Color.white;
+                    ? new Color32(31,103,94,255)
+                    : new Color32(38,54,64,255);
             }
 
             if (southTowerButton != null)
             {
                 southTowerButton.interactable = coop == null || !coop.PlayingOnline;
                 southTowerButton.image.color = tower == TowerId.South
-                    ? new Color(0.2f, 0.7f, 1f)
-                    : Color.white;
+                    ? new Color32(31,103,94,255)
+                    : new Color32(38,54,64,255);
             }
         }
 
@@ -717,16 +724,10 @@ namespace TheLastWatch.Networking.Bootstrap
 
         private string GetSectorCaption(string sectorId)
         {
+            if (OperationsUi.SectorNames.TryGetValue(sectorId, out var names)) return names.Full;
             return root.Sectors.Contains(sectorId) ? root.Sectors.Get(sectorId).Name : sectorId;
         }
 
-        private static string GetIncidentTitle(IncidentType type) => type switch
-        {
-            IncidentType.LostTourist => "Lost tourist",
-            IncidentType.FenceBreach => "Fence breach",
-            IncidentType.InjuredAnimal => "Injured animal",
-            IncidentType.Poaching => "Poaching",
-            _ => type.ToString()
-        };
+        private static string GetIncidentTitle(IncidentType type) => OperationsUi.IncidentTypeName(type);
     }
 }

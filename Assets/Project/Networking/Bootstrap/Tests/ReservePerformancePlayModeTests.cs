@@ -14,6 +14,120 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
 {
     public sealed class ReservePerformancePlayModeTests
     {
+        // Render only this actor, so terrain and other residents cannot satisfy the assertion.
+        private static void CheckCloseUp(Transform actor, float height)
+        {
+            const int layer = 30;
+            var parts = actor.GetComponentsInChildren<Renderer>();
+            int rootLayer = actor.gameObject.layer;
+            var layers = parts.Select(p => p.gameObject.layer).ToArray();
+            // Use the scene camera. Newly created cameras default to the project's 2D renderer.
+            var camera = Object.FindAnyObjectByType<ObservationCameraController>().TargetCamera;
+            var original = camera.targetTexture;
+            var position = camera.transform.position;
+            var rotation = camera.transform.rotation;
+            int mask = camera.cullingMask;
+            float fov = camera.fieldOfView;
+            var target = RenderTexture.GetTemporary(128, 128, 24);
+            var previous = RenderTexture.active;
+            var pixels = new Texture2D(128, 128, TextureFormat.RGB24, false);
+            try
+            {
+                camera.fieldOfView = 60;
+                camera.targetTexture = target;
+                var center = actor.position + Vector3.up * height;
+                camera.transform.position = center + actor.forward * 1.5f;
+                camera.transform.LookAt(center);
+                foreach (var part in parts) part.gameObject.layer = layer;
+                actor.gameObject.layer = layer;
+                Color32[] Capture(int layers)
+                {
+                    camera.cullingMask = layers;
+                    camera.Render();
+                    RenderTexture.active = target;
+                    pixels.ReadPixels(new Rect(0, 0, 128, 128), 0, 0);
+                    return pixels.GetPixels32();
+                }
+                var empty = Capture(0);
+                var rendered = Capture(1 << layer);
+                int drawn = 0;
+                for (int i = 0; i < rendered.Length; i++)
+                {
+                    var a = empty[i];
+                    var b = rendered[i];
+                    if (Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b) > 30) drawn++;
+                }
+                Debug.Log($"Close-up {actor.name}: {drawn} pixels");
+                Assert.Greater(drawn, 100, actor.name);
+            }
+            finally
+            {
+                actor.gameObject.layer = rootLayer;
+                for (int i = 0; i < parts.Length; i++) parts[i].gameObject.layer = layers[i];
+                camera.targetTexture = original;
+                camera.transform.SetPositionAndRotation(position, rotation);
+                camera.cullingMask = mask;
+                camera.fieldOfView = fov;
+                RenderTexture.active = previous;
+                RenderTexture.ReleaseTemporary(target);
+                Object.Destroy(pixels);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator ApproachingResidentsKeepsModelsAndTriggersRetreat()
+        {
+            const string path = "Assets/Scenes/LastWatchPrototype.unity";
+            typeof(WorldAutoLoadController).GetField("freshScenePath", BindingFlags.Static | BindingFlags.NonPublic)
+                .SetValue(null, path);
+            yield return SceneManager.LoadSceneAsync(path, LoadSceneMode.Additive);
+            var probe = new GameObject("Approach probe");
+            float scale = Time.timeScale;
+            AsyncOperation unload;
+            try
+            {
+                yield return null;
+                var area = Object.FindAnyObjectByType<ReserveWildlifeHabitat>();
+                typeof(ReserveWildlifeHabitat).GetField("observer", BindingFlags.Instance | BindingFlags.NonPublic)
+                    .SetValue(area, probe.transform);
+                Time.timeScale = 1;
+                var tourists = Object.FindAnyObjectByType<CampTourists>();
+                var visitor = tourists.transform.Find("Tourists east-camp").GetChild(0);
+                CheckCloseUp(visitor, 1);
+                Vector3 start = visitor.position;
+                probe.transform.position = start - Vector3.forward * 5;
+                yield return new WaitForSeconds(4);
+                Assert.IsTrue(visitor.GetComponent<SkinnedMeshRenderer>().enabled);
+                Assert.Greater(Vector3.Distance(visitor.position, probe.transform.position), 5.5f);
+                foreach (var kind in new[] { ReserveWildlife.Species.Deer, ReserveWildlife.Species.Watcher })
+                {
+                    var actor = area.GetComponentsInChildren<ReserveWildlife>().First(a => a.Kind == kind);
+                    CheckCloseUp(actor.transform, 1.1f);
+                    start = actor.transform.position;
+                    probe.transform.position = start - Vector3.forward * 2;
+                    var last = start;
+                    float end = Time.time + 4;
+                    while (Time.time < end)
+                    {
+                        yield return null;
+                        Assert.IsTrue(actor.isActiveAndEnabled);
+                        Assert.IsTrue(actor.Parts.All(r => r.enabled && !r.forceRenderingOff &&
+                            !r.allowOcclusionWhenDynamic && r.GetComponent<MeshFilter>().sharedMesh));
+                        Assert.LessOrEqual(Vector3.Distance(last, actor.transform.position), 8 * Time.deltaTime + .05f);
+                        last = actor.transform.position;
+                    }
+                    Assert.Greater(Vector3.Distance(last, probe.transform.position), 3, kind.ToString());
+                }
+            }
+            finally
+            {
+                Time.timeScale = scale;
+                Object.Destroy(probe);
+                unload = SceneManager.UnloadSceneAsync(SceneManager.GetSceneByPath(path));
+            }
+            yield return unload;
+        }
+
         [UnityTest]
         public IEnumerator WildlifeRoamsWithinReserveAndGroundAnimalsStayOnDryLand()
         {
@@ -29,7 +143,13 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 var habitat = Object.FindAnyObjectByType<ReserveWildlifeHabitat>();
                 Assert.That(habitat, Is.Not.Null);
                 var wildlife = habitat.GetComponentsInChildren<ReserveWildlife>();
-                Assert.That(wildlife.Length, Is.EqualTo(52));
+                Assert.That(wildlife.Length, Is.EqualTo(102));
+                Assert.That(wildlife.Count(a => a.Kind == ReserveWildlife.Species.Deer), Is.EqualTo(18));
+                Assert.That(wildlife.Count(a => a.Kind == ReserveWildlife.Species.Moose), Is.EqualTo(6));
+                var bird = wildlife.First(a => a.Kind == ReserveWildlife.Species.Crow);
+                habitat.ReportNoise(bird.transform.position,30);
+                var airborne = wildlife.Where(a => a.Airborne).ToArray();
+                bool landed = false, launched = false;
                 var starts = wildlife.Select(animal => animal.transform.position).ToArray();
                 var traveled = new float[wildlife.Length];
                 var terrain = Object.FindAnyObjectByType<Terrain>();
@@ -40,23 +160,37 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 Assert.That(habitat.IsFlyable(lake), Is.True);
                 Assert.That(habitat.IsFlyable(outside), Is.False);
                 Time.timeScale = 4f;
-                var finish = Time.time + 14f;
+                var finish = Time.time + 32f;
                 do
                 {
                     yield return new WaitForSeconds(.35f);
+                    launched |= bird.Airborne;
+                    landed |= airborne.Any(a => !a.Airborne);
                     for (int i = 0; i < wildlife.Length; i++)
                     {
                         var animal = wildlife[i];
                         var position = animal.transform.position;
                         Assert.That(habitat.IsInside(position), Is.True, animal.name);
-                        if (!animal.name.Contains(" in flight"))
+                        if (!animal.Airborne)
                             Assert.That(habitat.IsWalkable(position), Is.True, animal.name);
                         else Assert.That(habitat.IsFlyable(position), Is.True, animal.name);
                         var displacement = Vector3.ProjectOnPlane(position - starts[i], Vector3.up).magnitude;
                         traveled[i] = Mathf.Max(displacement, traveled[i]);
                     }
                 } while (Time.time < finish);
+                Assert.IsTrue(launched, "Crow stayed grounded");
+                Assert.IsTrue(landed, "No landings");
                 Assert.That(traveled.Count(distance => distance > 1.5f), Is.GreaterThanOrEqualTo(40));
+                foreach (var kind in new[] { ReserveWildlife.Species.Deer, ReserveWildlife.Species.Moose })
+                {
+                    var animal = wildlife.First(a => a.Kind == kind && habitat.RouteClear(
+                        a.transform.position,a.transform.position + Vector3.forward*6,.92f));
+                    var start = animal.transform.position;
+                    habitat.ReportNoise(start-Vector3.forward*2,24);
+                    yield return new WaitForSeconds(4);
+                    Assert.That(animal.transform.position.z-start.z, Is.GreaterThan(1), kind.ToString());
+                    Assert.That(animal.transform.position.y, Is.EqualTo(habitat.Height(animal.transform.position)).Within(.02f));
+                }
                 Assert.That(habitat.RouteClear(starts[0], outside, .24f), Is.False);
             }
             finally
@@ -107,9 +241,9 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 Assert.That(panel.GetComponentInParent<Canvas>().renderMode, Is.EqualTo(RenderMode.WorldSpace));
                 Assert.That(panel.transform.GetComponentInParent<Canvas>().transform.parent.name, Is.EqualTo("Watch-Terminal"));
                 var monitor = Object.FindAnyObjectByType<SurveillanceMonitor>();
-                Assert.That(monitor.ChannelCount, Is.EqualTo(10));
+                Assert.That(monitor.ChannelCount, Is.EqualTo(11));
                 var previewLabel = GameObject.Find("Desk feeds").transform.Find("SOUTH POST/Channel strip/Channel").GetComponent<Text>();
-                Assert.That(previewLabel.text, Does.Contain("05").And.Contain("База егерей"));
+                Assert.That(previewLabel.text, Does.Contain("05").And.Contain(LocalizationManager.T("operationsUi.ranger_base")));
                 var legacyCanvas = GameObject.Find("Observation-Canvas").GetComponent<Canvas>();
                 Assert.That(legacyCanvas.enabled, Is.False);
                 panel.transform.Find("Управление сеансом/Выбор монитора").GetComponent<Button>().onClick.Invoke();
@@ -118,10 +252,13 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 Assert.That(monitor.IsOpen, Is.True);
                 var feed = GameObject.Find("CCTV-Image").GetComponent<RawImage>();
                 Assert.That(feed.GetComponentInParent<Canvas>().renderMode, Is.EqualTo(RenderMode.WorldSpace));
+                // A cached preview stays visible until the selected channel renders its first HD frame.
+                var deadline = Time.realtimeSinceStartup + 3f;
+                while (feed.texture.width != 1280 && Time.realtimeSinceStartup < deadline) yield return null;
                 Assert.That((feed.texture.width, feed.texture.height), Is.EqualTo((1280, 720)));
-                Assert.That(GameObject.Find("CCTV-Caption").GetComponent<Text>().text, Does.Contain("КАМ 01 · Северные болота"));
+                Assert.That(GameObject.Find("CCTV-Caption").GetComponent<Text>().text, Does.Contain("01 · " + LocalizationManager.T("operationsUi.north_marshes")));
                 GameObject.Find("Next Camera-Button").GetComponent<Button>().onClick.Invoke();
-                Assert.That(GameObject.Find("CCTV-Caption").GetComponent<Text>().text, Does.Contain("КАМ 02 · Южный лес"));
+                Assert.That(GameObject.Find("CCTV-Caption").GetComponent<Text>().text, Does.Contain("02 · " + LocalizationManager.T("operationsUi.south_forest")));
                 yield return Measure("desk CCTV");
                 monitor.Close();
                 player.BeginWalking();
@@ -201,18 +338,34 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 foreach (var approach in new[] { "Tower approach", "South tower stairs" })
                 {
                     var center = GameObject.Find(approach).transform.position;
-                    var belt = trees.Select(tree => origin + Vector3.Scale(tree.position, terrain.terrainData.size))
-                        .Where(point => new Vector2(point.x - center.x, point.z - center.z).sqrMagnitude < 38f * 38f).ToArray();
-                    Assert.That(belt.Length, Is.GreaterThan(15), approach);
-                    Assert.That(belt.All(point => new Vector2(point.x - center.x, point.z - center.z).magnitude >= 13.79f), Is.True,
-                        "Keep the tower access space clear.");
+                    var distances = trees.Select(tree => origin + Vector3.Scale(tree.position, terrain.terrainData.size))
+                        .Select(point => new Vector2(point.x - center.x, point.z - center.z).sqrMagnitude).ToArray();
+                    Assert.That(distances.All(distance => distance >= 13.79f * 13.79f), Is.True,
+                        $"{approach}: keep the tower access space clear.");
+                    // Protected camera sightlines can open the foreground. Check the surrounding forest farther out.
+                    Assert.That(distances.Count(distance => distance <= 120f * 120f), Is.GreaterThan(15),
+                        $"{approach}: retain woodland beyond the cleared approaches.");
                 }
                 foreach (Transform camp in GameObject.Find("Campsites").transform)
-                foreach (var name in new[] { "Campfire", "PicnicTable", "Parking/Car" })
                 {
-                    var prop = camp.Find(name);
-                    var clearance = prop.position.y - (terrain.SampleHeight(prop.position) + origin.y);
-                    Assert.That(clearance, Is.InRange(-.01f, .08f), camp.name + "/" + name);
+                    foreach (var name in new[] { "Campfire", "PicnicTable" })
+                    {
+                        var prop = camp.Find(name);
+                        var clearance = prop.position.y - (terrain.SampleHeight(prop.position) + origin.y);
+                        Assert.That(clearance, Is.InRange(-.01f, .08f), camp.name + "/" + name);
+                    }
+
+                    var car = camp.Find("Parking/Car");
+                    var wheels = car.Cast<Transform>().Where(part => part.name == "Wheel").ToArray();
+                    Assert.That(wheels, Has.Length.EqualTo(4), camp.name);
+                    var contacts = wheels.Select(wheel =>
+                    {
+                        var pivot = wheel.localPosition;
+                        var support = car.TransformPoint(new Vector3(pivot.x, 0f, pivot.z));
+                        return support.y - (terrain.SampleHeight(support) + origin.y);
+                    }).ToArray();
+                    Assert.That(contacts.Average(), Is.InRange(-.065f, -.045f), camp.name + "/Parking/Car");
+                    Assert.That(contacts.Max(), Is.LessThan(.12f), camp.name + "/Parking/Car floating tire");
                 }
                 const int bins = 48;
                 var dense = trees.Select(tree => tree.position)

@@ -3,7 +3,7 @@ using UnityEngine;
 namespace TheLastWatch.Networking.Bootstrap
 {
     [DisallowMultipleComponent]
-    public sealed class ReserveWildlifeHabitat : MonoBehaviour
+    public sealed partial class ReserveWildlifeHabitat : MonoBehaviour
     {
         public const byte GroundCell = 1;
         public const byte AirCell = 2;
@@ -47,6 +47,7 @@ namespace TheLastWatch.Networking.Bootstrap
             size = ground.terrainData.size;
             land = walkable.GetData<byte>();
             forest = ground.GetComponent<ReserveForestRenderer>();
+            Populate();
         }
 
         public float Height(Vector3 at) => origin.y + ground.SampleHeight(at);
@@ -80,18 +81,52 @@ namespace TheLastWatch.Networking.Bootstrap
             return true;
         }
 
+        // Try a fan of progressively shorter legs. Never choose a random route back at the threat.
+        internal bool TryRetreat(Vector3 from, Vector3 away, float radius, float reach,
+            float side, bool seekCover, out Vector3 goal)
+        {
+            away.y = 0;
+            away = away.sqrMagnitude < .001f ? Vector3.forward : away.normalized;
+            goal = from;
+            float best = float.NegativeInfinity;
+            for (float length = reach; length >= 1; length *= .5f)
+            {
+                for (int i = 0; i <= 8; i++)
+                {
+                    float angle = ((i + 1) / 2) * 22f * (i % 2 == 0 ? -side : side);
+                    var point = from + Quaternion.Euler(0, angle, 0) * away * length;
+                    if (!RouteClear(from, point, radius)) continue;
+                    if (i == 0 && !seekCover) { goal = point; return true; }
+                    float score = Vector3.Dot(point - from, away) + length * .25f;
+                    if (seekCover)
+                    {
+                        var eye = ObserverPosition + Vector3.up * 1.6f;
+                        var chest = new Vector3(point.x, Height(point) + 1.5f, point.z);
+                        if (Physics.Linecast(eye, chest, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                            score += reach * 2;
+                        else if (forest && forest.TrunkBlocks(point, radius + 1.8f)) score += reach * .65f;
+                    }
+                    if (score <= best) continue;
+                    best = score;
+                    goal = point;
+                }
+                if (best >= length * .8f) break;
+            }
+            return best > float.NegativeInfinity;
+        }
+
         public bool RouteClear(Vector3 from, Vector3 to, float clearance)
         {
             var delta = to - from;
             delta.y = 0f;
-            var count = Mathf.Max(1, Mathf.CeilToInt(delta.magnitude / 1.1f));
+            var count = Mathf.Max(1, Mathf.CeilToInt(delta.magnitude / Mathf.Clamp(clearance, .15f, .6f)));
             float height = Height(from);
             for (int i = 1; i <= count; i++)
             {
                 var point = from + delta * (i / (float)count);
                 if (!IsWalkable(point)) return false;
                 var surface = Height(point);
-                if (Mathf.Abs(surface - height) > .76f) return false;
+                if (Mathf.Abs(surface - height) > .1f + clearance * .7f) return false;
                 height = surface;
                 if (BlockedAt(point, surface, clearance)) return false;
             }
@@ -111,8 +146,9 @@ namespace TheLastWatch.Networking.Bootstrap
 
         internal Vector3 UnobstructedSpawn(Vector3 position, float clearance)
         {
-            if (!BlockedAt(position, Height(position), clearance)) return position;
-            for (int i = 0; i < 32; i++)
+            position.y = Height(position);
+            if (IsWalkable(position) && !BlockedAt(position, position.y, clearance)) return position;
+            for (int i = 0; i < 128; i++)
             {
                 var point = position + Quaternion.Euler(0f, i * 137.5f, 0f) * Vector3.forward * (.65f + i * .27f);
                 if (!IsWalkable(point)) continue;
@@ -120,6 +156,29 @@ namespace TheLastWatch.Networking.Bootstrap
                 if (!BlockedAt(point, point.y, clearance)) return point;
             }
             return position;
+        }
+
+        internal bool SafeToRemove(Bounds bounds)
+        {
+            if (!worldView || bounds.SqrDistance(ObserverPosition) < 35 * 35) return false;
+            // The monitor can render manually even with its Camera component disabled.
+            return Hidden(worldView, bounds) && (!securityView || Hidden(securityView, bounds));
+        }
+
+        private readonly Plane[] removalPlanes = new Plane[6];
+        private bool Hidden(Camera view, Bounds bounds)
+        {
+            GeometryUtility.CalculateFrustumPlanes(view, removalPlanes);
+            if (!GeometryUtility.TestPlanesAABB(removalPlanes, bounds)) return true;
+            var eye = view.transform.position;
+            for (int i = 0; i <= 8; i++)
+            {
+                var point = i == 8 ? bounds.center : bounds.center + Vector3.Scale(bounds.extents,
+                    new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                if (!Physics.Linecast(eye, point, out var hit, Physics.DefaultRaycastLayers,
+                    QueryTriggerInteraction.Ignore) || hit.collider is CharacterController) return false;
+            }
+            return true;
         }
 
         // Wildlife still follows routes out of view. Detailed pose properties are needed only for a rendering camera.

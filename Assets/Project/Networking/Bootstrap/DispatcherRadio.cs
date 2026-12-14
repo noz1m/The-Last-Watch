@@ -6,13 +6,13 @@ namespace TheLastWatch.Networking.Bootstrap
     [DisallowMultipleComponent]
     public sealed class DispatcherRadio : MonoBehaviour
     {
-        private static readonly string[] Calls = { "Radio check", "Report station status", "Stand by" };
-        private static readonly string[] Replies = { "Copy. I hear you clearly.", "Station on duty. No change to report.", "Copy. Standing by." };
+        private static readonly string[] Calls = { "⟦dispatcherRadio.radio_check⟧", "⟦dispatcherRadio.report_status⟧", "⟦dispatcherRadio.stay_in_touch⟧" };
+        private static readonly string[] Replies = { "⟦dispatcherRadio.copy_loud_and_clear⟧", "⟦dispatcherRadio.post_online_no_change⟧", "⟦dispatcherRadio.copy_standing_by⟧" };
         [SerializeField] private DispatcherStations stations;
         [SerializeField] private ReserveCoopSession coop;
 
         private bool open;
-        private string latest = "Канал готов к связи.";
+        private string latest = "⟦dispatcherRadio.channel_ready⟧";
         private string outgoing;
         public string LatestMessage => latest;
         public float Volume { get; set; } = .7f;
@@ -20,7 +20,7 @@ namespace TheLastWatch.Networking.Bootstrap
         private AudioSource toneSource;
         private AudioClip tone;
 
-        private void PlayReceiveTone()
+        internal void PlayReceiveTone()
         {
             if (!tone)
             {
@@ -53,29 +53,47 @@ namespace TheLastWatch.Networking.Bootstrap
             {
                 if (!coop.SendRadio(code))
                 {
-                    latest = coop.Connected ? "Radio busy. Try again in a moment." : "Waiting for the other dispatcher to connect.";
+                    latest = coop.Connected ? "⟦dispatcherRadio.channel_busy_try_again_shortly⟧" : "⟦dispatcherRadio.waiting_for_second_post⟧";
                     return false;
                 }
             }
             else
             {
-                latest = OtherTower + ": " + Replies[code];
+                latest = Partner + " • " + (code == 1 ? Situation() : Replies[code]);
                 PlayReceiveTone();
             }
-            outgoing = "You: " + Calls[code];
+            outgoing = "⟦dispatcherRadio.you⟧" + Calls[code];
             return true;
         }
 
         internal bool Receive(int code)
         {
             if (code < 0 || code >= Calls.Length) return false;
-            latest = OtherTower + ": " + Calls[code];
+            latest = Partner + " • " + Calls[code];
             open = true;
             PlayReceiveTone();
             return true;
         }
 
-        private TowerId OtherTower => stations.ActiveTower == TowerId.North ? TowerId.South : TowerId.North;
+        private string Partner => stations.ActiveTower == TowerId.North ? "⟦dispatcherRadio.tower_b⟧" : "⟦dispatcherRadio.tower_a⟧";
+
+        private string Situation()
+        {
+            var root = GetComponent<GameCompositionRoot>();
+            if (!root || root.Session.State != GameSessionState.Running) return Replies[1];
+            int waiting = 0, travelling = 0, arrived = 0;
+            foreach (var incident in root.Incidents.VisibleTo(stations.ActiveTower))
+            {
+                if (incident.IsAwaitingDispatch) waiting++;
+                else if (incident.Status == IncidentStatus.Assigned)
+                {
+                    if (root.Patrols.Get(incident.AssignedUnitId).HasArrived) arrived++;
+                    else travelling++;
+                }
+            }
+            if (waiting + travelling + arrived == 0) return Replies[1];
+            return $"⟦dispatcherRadio.post_online_waiting_en_route¦{waiting}¦{travelling}¦{arrived}⟧";
+        }
 
         private void OnGUI()
         {
@@ -83,11 +101,11 @@ namespace TheLastWatch.Networking.Bootstrap
             var width = Mathf.Min(330f, Screen.width - 32f);
             if (width <= 0f) return;
             GUILayout.BeginArea(new Rect(16f, Mathf.Max(12f, (Screen.height - 175f) * .5f), width, 180f), GUI.skin.box);
-            GUILayout.Label("RADIO  /  " + OtherTower + " tower    [R close]");
-            if (!string.IsNullOrEmpty(outgoing)) GUILayout.Label(outgoing);
-            GUILayout.Label(latest);
+            GUILayout.Label(LocalizationManager.Resolve("⟦dispatcherRadio.radio⟧" + Partner + "⟦dispatcherRadio.r_close⟧"));
+            if (!string.IsNullOrEmpty(outgoing)) GUILayout.Label(LocalizationManager.Resolve(outgoing));
+            GUILayout.Label(LocalizationManager.Resolve(latest));
             for (var index = 0; index < Calls.Length; index++)
-                if (GUILayout.Button($"F{index + 6}  {Calls[index]}")) SendCall(index);
+                if (GUILayout.Button(LocalizationManager.Resolve($"F{index + 6}  {Calls[index]}"))) SendCall(index);
             GUILayout.EndArea();
         }
     }

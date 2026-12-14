@@ -78,6 +78,7 @@ namespace TheLastWatcher.MapGen
                 if (rooms.Length == 2 && first && first.View)
                     KeepView(first.View.position, rooms[1 - i].transform.position + Vector3.up * 5.3f - first.View.position, 135f);
             }
+            var cameraViews = ReserveCameraSightlines.CollectViews(terrain);
             var originals = data.treeInstances;
             var planted = new List<TreeInstance>();
             var shortest = float.PositiveInfinity;
@@ -149,6 +150,10 @@ namespace TheLastWatcher.MapGen
                 // The mesh's actual lowest root point is embedded below the sampled terrain.
                 var embed = Mathf.Lerp(.31f, .56f, widthRatio);
                 var root = elevation - bounds[kind].min.y * heightScale - embed;
+                var envelope = ReserveCameraSightlines.TreeEnvelope(origin + new Vector3(point.x, root, point.y),
+                    bounds[kind], widthScale, heightScale);
+                foreach (var cameraView in cameraViews)
+                    if (cameraView.Blocks(envelope)) return false;
                 planted.Add(new TreeInstance {
                     position = new Vector3(u, root / size.y, v),
                     widthScale = widthScale,

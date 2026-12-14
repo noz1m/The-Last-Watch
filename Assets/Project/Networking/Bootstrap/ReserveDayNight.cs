@@ -1,8 +1,6 @@
 using UnityEngine;
-using UnityEngine.EventSystems;
 using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
-using UnityEngine.UI;
 
 namespace TheLastWatch.Networking.Bootstrap
 {
@@ -30,6 +28,7 @@ namespace TheLastWatch.Networking.Bootstrap
         private float dayFogDensity;
         private FogMode dayFogMode;
         private AmbientMode dayAmbientMode;
+        private Color dayAmbientFlat;
         private Color dayAmbientSky;
         private Color dayAmbientEquator;
         private Color dayAmbientGround;
@@ -48,13 +47,16 @@ namespace TheLastWatch.Networking.Bootstrap
                 RenderSettings.fogColor = new Color(.10f, .136f, .174f);
                 RenderSettings.fogDensity = .00165f;
                 RenderSettings.fogMode = FogMode.ExponentialSquared;
-                RenderSettings.ambientMode = AmbientMode.Flat;
-                RenderSettings.ambientLight = new Color(.26f, .31f, .38f);
+                // Keep sky fill and ground bounce separate so shaded shapes retain direction.
+                RenderSettings.ambientMode = AmbientMode.Trilight;
+                RenderSettings.ambientSkyColor = new Color(.33f, .38f, .47f);
+                RenderSettings.ambientEquatorColor = new Color(.24f, .28f, .34f);
+                RenderSettings.ambientGroundColor = new Color(.16f, .17f, .20f);
                 keyLight.transform.rotation = Quaternion.Euler(25f, -142f, 0f);
-                keyLight.color = new Color32(163, 188, 237, 255);
-                keyLight.intensity = .32f;
-                keyLight.shadowStrength = .7f;
-                RenderSettings.reflectionIntensity = dayReflectionIntensity * .20f;
+                keyLight.color = new Color32(191, 208, 237, 255);
+                keyLight.intensity = .28f;
+                keyLight.shadowStrength = .65f;
+                RenderSettings.reflectionIntensity = dayReflectionIntensity * .26f;
                 foreach (var lake in lakes)
                     lake.sharedMaterial = lake == northDockLake && northDockNightWater ? northDockNightWater : nightLake;
                 foreach (var river in rivers) river.sharedMaterial = nightRiver;
@@ -66,6 +68,7 @@ namespace TheLastWatch.Networking.Bootstrap
                 RenderSettings.fogDensity = dayFogDensity;
                 RenderSettings.fogMode = dayFogMode;
                 RenderSettings.ambientMode = dayAmbientMode;
+                if (dayAmbientMode == AmbientMode.Flat) RenderSettings.ambientLight = dayAmbientFlat;
                 RenderSettings.ambientSkyColor = dayAmbientSky;
                 RenderSettings.ambientEquatorColor = dayAmbientEquator;
                 RenderSettings.ambientGroundColor = dayAmbientGround;
@@ -90,6 +93,7 @@ namespace TheLastWatch.Networking.Bootstrap
             dayFogDensity = RenderSettings.fogDensity;
             dayFogMode = RenderSettings.fogMode;
             dayAmbientMode = RenderSettings.ambientMode;
+            dayAmbientFlat = RenderSettings.ambientLight;
             dayAmbientSky = RenderSettings.ambientSkyColor;
             dayAmbientEquator = RenderSettings.ambientEquatorColor;
             dayAmbientGround = RenderSettings.ambientGroundColor;

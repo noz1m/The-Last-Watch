@@ -21,7 +21,7 @@ namespace TheLastWatch.Networking.Bootstrap.Editor
         {
             ("east-camp", "Camp_LakesideCamp"), ("west-road", "Reserve West Gate"),
             ("ranger-base", "Park Ranger SUV"), ("fire-station", "01 Emergency Services Base"),
-            ("forest-lake", "Lake_ForestLake"), ("river-valley", "Camp_RiverValleyCamp")
+            ("forest-lake", "Camp_ForestLakeCamp"), ("river-valley", "Camp_RiverValleyCamp")
         };
 
         [MenuItem("Tools/The Last Watch/Install Sector Beacons")]

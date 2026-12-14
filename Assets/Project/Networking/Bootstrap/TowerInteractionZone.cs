@@ -8,11 +8,12 @@ namespace TheLastWatch.Networking.Bootstrap
     {
         internal enum DeviceType
         {
-            Floodlights,
-            Radio,
-            Receiver,
-            Binoculars,
-            RadioPanel
+            // Values are serialized in both tower scenes.
+            Floodlights = 0,
+            DeskTransceiver = 1,
+            MessageReceiver = 2,
+            Binoculars = 3,
+            StatusPanel = 4
         }
 
         [SerializeField] private DeviceType device;

@@ -29,7 +29,7 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 var woman = GameObject.Find("North dispatcher").GetComponent<Animator>();
                 var man = GameObject.Find("South dispatcher").GetComponent<Animator>();
                 Assert.That(radio.SendCall(0), Is.True);
-                Assert.That(radio.LatestMessage, Does.Contain("South: Copy"));
+                Assert.That(radio.LatestMessage, Does.Contain("Башня Б • Принято"));
                 Assert.That(radio.SendCall(-1), Is.False);
                 Assert.That(woman.transform.IsChildOf(GameObject.Find("Prototype-Tower-Room").transform), Is.True);
                 Assert.That(man.transform.IsChildOf(GameObject.Find("South watchtower").transform), Is.True);
@@ -39,7 +39,7 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 Assert.That(stations.ActiveTower, Is.EqualTo(TowerId.South));
                 Assert.That(player.CurrentControlZone?.Tower, Is.EqualTo(TowerId.South));
                 Assert.That(radio.SendCall(1), Is.True);
-                Assert.That(radio.LatestMessage, Does.StartWith("North:"));
+                Assert.That(radio.LatestMessage, Does.StartWith("Башня А •"));
                 GameObject.Find("БЫСТРАЯ ИГРА").GetComponent<Button>().onClick.Invoke();
                 Assert.That(player.IsWalking, Is.True);
                 player.TogglePerspective();

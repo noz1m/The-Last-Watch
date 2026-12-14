@@ -54,6 +54,21 @@ Shader "The Last Watch/Wildlife Coat"
             float kind = motion.w;
             float effort = saturate(pose.y);
 
+            if (kind > 10.5)
+            {
+                float phase = pose.x + (p.x > 0 ? .5 : 0) + (p.z > 0 ? .32 : 0);
+                p.zy += StepOffset(phase,.28,.14) * effort * (1 - smoothstep(.08,.80,p.y));
+                float neck = smoothstep(1.1,1.44,p.y) * smoothstep(.06,.32,p.z);
+                float dip = neck * (motion.x * 1.98 + .035 * motion.y);
+                float turn = neck * pose.w * .47;
+                p.xz = float2(0,.35) + RotatePair(p.xz - float2(0,.35),turn);
+                normal.xz = RotatePair(normal.xz,turn);
+                float2 shoulder = float2(.98,.32);
+                p.yz = shoulder + RotatePair(p.yz - shoulder,dip);
+                normal.yz = RotatePair(normal.yz,dip);
+                return p;
+            }
+
             if (kind > 9.5)
             {
                 float leg = (1 - smoothstep(.55, 1.30, p.y)) * (1 - smoothstep(.29, .45, abs(p.x)));

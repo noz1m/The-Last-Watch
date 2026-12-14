@@ -21,6 +21,13 @@ namespace TheLastWatch.Networking.Bootstrap
         [SerializeField, Min(.1f)] private float fadeSeconds = 4f;
         [SerializeField, Range(0f, 1f)] private float gain = .8f;
 
+        internal AudioClip BirdRecording(int voice)
+        {
+            if (voice == 1 && nightCalls is { Length: > 0 }) return nightCalls[0];
+            if (voice is 2 or 3 && birdCalls is { Length: > 0 }) return birdCalls[(voice-2)%birdCalls.Length];
+            return null;
+        }
+
         private const int WildlifeVoices = 3;
         private const float Silent = .001f;
 

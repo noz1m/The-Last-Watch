@@ -32,9 +32,16 @@ namespace TheLastWatch.Networking.Bootstrap
         public ObservationApplicationService ObservationService { get; private set; }
         public WorldSnapshotService WorldSnapshots { get; private set; }
 
+        internal RescueTeams Teams { get; private set; }
+        internal FloodDirector Flood { get; private set; }
+
+        private void Update() => Flood?.Advance(Time.deltaTime);
+        private void OnApplicationQuit() => Flood?.Save();
+
         private void Awake()
         {
             BuildComposition();
+            Flood = new FloodDirector(this, Application.persistentDataPath);
         }
 
         private void BuildComposition()
@@ -42,6 +49,9 @@ namespace TheLastWatch.Networking.Bootstrap
             // The composition root owns the runtime camera adapter so a scene
             // containing only this root is still a valid playable bootstrap.
             EnsureComponent<ObservationCameraController>();
+            EnsureComponent<CampTourists>();
+            EnsureComponent<IncidentEffects>();
+            Teams = EnsureComponent<RescueTeams>();
             Session = new GameSession();
             SessionService = new SessionApplicationService(Session);
             SessionSnapshots = new SessionSnapshotService(Session);

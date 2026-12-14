@@ -26,6 +26,13 @@ namespace TheLastWatch.Networking.Bootstrap
         private void Awake()
         {
             root = GetComponent<GameCompositionRoot>();
+            // The recorder already excludes UI. Keep the original beacons in the player's view.
+            int overlay = LayerMask.NameToLayer("UI");
+            foreach (var signal in signals)
+                foreach (var beacon in new[] { signal.Pending, signal.Urgent, signal.Dispatched })
+                    if (beacon)
+                        foreach (var part in beacon.GetComponentsInChildren<MeshRenderer>(true))
+                            part.gameObject.layer = overlay;
         }
 
         private void OnEnable()
@@ -87,7 +94,8 @@ namespace TheLastWatch.Networking.Bootstrap
             foreach (var signal in signals)
             {
                 bool urgent = false, pending = false, dispatched = false;
-                if (root.Session.State == GameSessionState.Running)
+                // Lake incidents appear on the map and recorder only. A world beacon would reveal the clearing.
+                if (signal.SectorId != ReserveSectors.ForestLake && root.Session.State == GameSessionState.Running)
                 {
                     foreach (var incident in root.Incidents.VisibleTo(shownFor))
                     {

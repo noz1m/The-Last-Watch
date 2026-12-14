@@ -258,6 +258,15 @@ namespace TheLastWatcher.MapGen
                 Vector3.right * x, Vector3.one, mAsphalt, Vector3.zero);
         }
 
+        // Door leaves are 9.1 m wide on centres 15.5 m apart. The roof spans 56 m.
+        internal static Bounds BayPier(float side, bool outer)
+        {
+            float start = outer ? 15.5f + 4.55f : 4.55f;
+            float end = outer ? 28f : 15.5f - 4.55f;
+            return new Bounds(new Vector3(side*(start+end)*.5f, 2.875f, 13.75f),
+                new Vector3(end-start, 5.75f, .6f));
+        }
+
         private void EmergencyLot(Transform root)
         {
             LotSurface(root, "Emergency asphalt apron", 77, -10, -65);
@@ -267,8 +276,12 @@ namespace TheLastWatcher.MapGen
             Box(hall, "Rear wall", new Vector3(0, 4.2f, -13.8f), new Vector3(56, 8.4f, .4f), mRedBrick);
             foreach (var side in new[] { -1f, 1f })
                 Box(hall, "Side wall", new Vector3(side * 27.7f, 4.2f, 0), new Vector3(.46f, 8.4f, 28), mRedBrick);
-            foreach (var x in new[] { -23f, -8.5f, 8.5f, 23f })
-                Box(hall, "Apparatus bay pier", new Vector3(x, 2.95f, 13.75f), new Vector3(x * x > 100f ? 10f : 1.3f, 5.9f, .6f), mRedBrick);
+            foreach (var side in new[] { -1f, 1f })
+            foreach (var outer in new[] { false, true })
+            {
+                var pier = BayPier(side, outer);
+                Box(hall, "Apparatus bay pier", pier.center, pier.size, mRedBrick);
+            }
             Box(hall, "Bay header", new Vector3(0, 7f, 13.75f), new Vector3(56, 2.5f, .65f), mRedBrick);
             foreach (var x in new[] { -15.5f, 0f, 15.5f })
             {

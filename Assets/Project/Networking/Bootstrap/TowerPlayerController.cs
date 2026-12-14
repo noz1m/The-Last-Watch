@@ -45,7 +45,7 @@ namespace TheLastWatch.Networking.Bootstrap
         private TowerInteractionZone[] interactionZones;
         private TowerBinocularMount activeBinoculars;
         private float previousFieldOfView;
-        private float walkingFieldOfView;
+        private float walkingFieldOfView, normalNearPlane, worldFarPlane;
         private float binocularZoom;
         private float binocularHeading;
         private float binocularTargetYaw;
@@ -126,6 +126,7 @@ namespace TheLastWatch.Networking.Bootstrap
                 lampRotation = personalFlashlight.transform.localRotation;
             }
             walkingFieldOfView = playerCamera.fieldOfView;
+            normalNearPlane = playerCamera.nearClipPlane;
             CacheTowerInteractions(deskPosition.parent);
             leaveDeskButton.onClick.AddListener(BeginWalking);
             explorerBody.SetActive(false);
@@ -148,6 +149,7 @@ namespace TheLastWatch.Networking.Bootstrap
             if (IsWalking) return;
 
             observation.enabled = false;
+            RestoreWorldClipping();
             playerCamera.fieldOfView = walkingFieldOfView;
             yaw = transform.eulerAngles.y;
             pitch = 0f;
@@ -376,6 +378,8 @@ namespace TheLastWatch.Networking.Bootstrap
             playerCamera.transform.SetPositionAndRotation(eye + backward * cameraDistance, rotation);
         }
 
+        internal const float LookoutFov = 6.8f;
+
         public bool TryUseBinoculars()
         {
             if (!IsWalking || IsUsingBinoculars) return false;
@@ -385,13 +389,20 @@ namespace TheLastWatch.Networking.Bootstrap
             if (!mount) return false;
             activeBinoculars = mount;
             previousFieldOfView = playerCamera.fieldOfView;
-            binocularZoom = 18f;
+            var aim = mount.View.rotation;
+            if (dispatchers)
+            {
+                var other = dispatchers.GetTower(dispatchers.ActiveTower == Core.Domain.TowerId.North
+                    ? Core.Domain.TowerId.South : Core.Domain.TowerId.North);
+                if (other) aim = Quaternion.LookRotation(other.position + Vector3.up * 2 - mount.View.position);
+            }
+            binocularZoom = LookoutFov;
             playerCamera.fieldOfView = binocularZoom;
             binocularHeading = mount.View.eulerAngles.y;
-            yaw = binocularTargetYaw = binocularHeading;
-            pitch = binocularTargetPitch = Mathf.DeltaAngle(0f, mount.View.eulerAngles.x);
+            yaw = binocularTargetYaw = aim.eulerAngles.y;
+            pitch = binocularTargetPitch = Mathf.DeltaAngle(0f, aim.eulerAngles.x);
             SetCursorCaptured(true);
-            movementHint.text = "Binoculars    Mouse  Aim    Wheel  Zoom    E  Exit";
+            movementHint.SetLocalized("⟦common.binoculars_mouse_aim_wheel_zoom⟧");
             PositionCamera(0f);
             return true;
         }
@@ -423,10 +434,21 @@ namespace TheLastWatch.Networking.Bootstrap
             return Mathf.Abs(offset.y) < 1f && offset.sqrMagnitude <= DeskReach * DeskReach;
         }
 
+        private void RestoreWorldClipping()
+        {
+            playerCamera.nearClipPlane = normalNearPlane;
+            if (worldFarPlane > 0) playerCamera.farClipPlane = worldFarPlane;
+            worldFarPlane = 0;
+        }
+
         internal void FocusDesk(bool secondary = false)
         {
             var terminal = deskPosition.parent.Find("Watch-Terminal");
             if (!terminal) return;
+            playerCamera.nearClipPlane = normalNearPlane;
+            // Only the monitor and its bezel are visible in the close-up. CCTV uses its own camera.
+            if (worldFarPlane == 0) worldFarPlane = playerCamera.farClipPlane;
+            playerCamera.farClipPlane = 3f;
             var x = secondary ? .53f : -.53f;
             var focus = terminal.TransformPoint(new Vector3(x, 1.84f, -.142f));
             var eye = terminal.TransformPoint(new Vector3(x, 1.84f, -.91f));
@@ -441,15 +463,22 @@ namespace TheLastWatch.Networking.Bootstrap
         {
             var terminal = deskPosition.parent.Find("Watch-Terminal");
             if (!terminal) return;
-            var focus = terminal.TransformPoint(new Vector3(0, 1.84f, -.142f));
-            var eye = terminal.TransformPoint(new Vector3(0, 1.84f, -2.30f));
+            var focus = terminal.TransformPoint(new Vector3(0, 1.83f, -.142f));
+            var eye = terminal.TransformPoint(new Vector3(0, 2.19f, -2.24f));
             playerCamera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(focus - eye, terminal.up));
-            var halfHeight = Mathf.Max(.32f, 1.06f / playerCamera.aspect);
+            RestoreWorldClipping();
+            // Keep the seated avatar and chair behind the near plane for the desk view.
+            playerCamera.nearClipPlane = terminal.TransformVector(Vector3.forward * 1.56f).magnitude;
+            var halfHeight = Mathf.Max(.69f, 1.42f / playerCamera.aspect);
             var worldHeight = terminal.TransformVector(Vector3.up * halfHeight).magnitude;
             playerCamera.fieldOfView = 2f * Mathf.Atan(worldHeight / Vector3.Distance(eye, focus)) * Mathf.Rad2Deg;
         }
 
-        internal void RestoreWorldFieldOfView() => playerCamera.fieldOfView = walkingFieldOfView;
+        internal void RestoreWorldFieldOfView()
+        {
+            RestoreWorldClipping();
+            playerCamera.fieldOfView = walkingFieldOfView;
+        }
 
         private static void SetCursorCaptured(bool capture)
         {

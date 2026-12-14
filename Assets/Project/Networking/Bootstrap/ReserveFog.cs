@@ -10,12 +10,11 @@ namespace TheLastWatch.Networking.Bootstrap
         [SerializeField] private Terrain terrain;
         [SerializeField] private ReserveDayNight lighting;
         [SerializeField, Min(.1f)] private float transitionSeconds = 8f;
-        [SerializeField, Min(.001f)] private float extinctionPerMetre = .011f;
-        [SerializeField] private float groundLayerOffset = 45f;
-        [SerializeField, Min(1f)] private float heightFalloff = 65f;
-        [SerializeField, Min(1f)] private float denseViewDistance = 650f;
-        [SerializeField] private Color dayScattering = new(.69f, .76f, .79f);
-        [SerializeField] private Color nightScattering = new(.28f, .36f, .47f);
+        [SerializeField, Min(.001f)] private float extinctionPerMetre = .0042f;
+        [SerializeField] private float groundLayerOffset = 24f;
+        [SerializeField, Min(1f)] private float heightFalloff = 55f;
+        [SerializeField] private Color dayScattering = new(.58f, .65f, .67f);
+        [SerializeField] private Color nightScattering = new(.19f, .25f, .31f);
 
         private static readonly int WaterOptics = Shader.PropertyToID("_ReserveFogWaterOptics");
         private static readonly int WaterTint = Shader.PropertyToID("_ReserveFogWaterTint");
@@ -23,14 +22,12 @@ namespace TheLastWatch.Networking.Bootstrap
         public bool IsFogRequested { get; private set; }
         public float Strength => Mathf.SmoothStep(0f, 1f, blend);
         private float blend;
-        private float clearViewDistance;
         private float fogBaseHeight;
         private bool waterFogActive;
 
         private void OnEnable()
         {
             Active = this;
-            clearViewDistance = playerCamera.farClipPlane;
             // Keep a denser layer over the lowlands, with a thinner haze above the treetops.
             fogBaseHeight = terrain.GetPosition().y + groundLayerOffset;
         }
@@ -42,7 +39,6 @@ namespace TheLastWatch.Networking.Bootstrap
                 Active = null;
                 ClearWaterFog();
             }
-            if (playerCamera) playerCamera.farClipPlane = clearViewDistance;
             blend = 0f;
             IsFogRequested = false;
         }
@@ -58,7 +54,7 @@ namespace TheLastWatch.Networking.Bootstrap
                 ClearWaterFog();
                 return;
             }
-            Shader.SetGlobalVector(WaterOptics, Optics(cctvCamera));
+            Shader.SetGlobalVector(WaterOptics, Optics);
             Shader.SetGlobalColor(WaterTint, ScatteringColor);
             waterFogActive = true;
         }
@@ -72,20 +68,13 @@ namespace TheLastWatch.Networking.Bootstrap
 
         private void Update()
         {
-            var next = Mathf.MoveTowards(blend, IsFogRequested ? 1f : 0f,
+            blend = Mathf.MoveTowards(blend, IsFogRequested ? 1f : 0f,
                 Time.unscaledDeltaTime / Mathf.Max(.1f, transitionSeconds));
-            if (next == blend) return;
-            blend = next;
-            // Only cull more aggressively once the fog can hide the distant terrain edge.
-            var clipBlend = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.55f, 1f, blend));
-            playerCamera.farClipPlane = Mathf.Lerp(clearViewDistance,
-                Mathf.Min(clearViewDistance, denseViewDistance), clipBlend);
         }
 
         internal bool Affects(Camera camera) => camera == playerCamera || camera == cctvCamera;
 
-        internal Vector4 Optics(Camera camera) =>
-            new(extinctionPerMetre * Strength, fogBaseHeight, heightFalloff, camera == cctvCamera ? 4f : 6f);
+        internal Vector4 Optics => new(extinctionPerMetre * Strength, fogBaseHeight, heightFalloff, 0f);
 
         internal Color ScatteringColor => lighting && lighting.IsNight ? nightScattering : dayScattering;
     }

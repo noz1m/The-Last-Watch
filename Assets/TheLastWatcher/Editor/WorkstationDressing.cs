@@ -23,7 +23,7 @@ namespace TheLastWatcher.MapGen
     /// three), a dense physical sensor console with green/amber/red indicators, a dark night chart, a warmer desk lamp.
     /// </para>
     /// <para>
-    /// Never moves the worktop, monitor screens, cameras, colliders or interaction points: crude older parts only have
+    /// Preserves the worktop, monitors, cameras and interaction points. Older parts have
     /// their MeshRenderer disabled (colliders stay). Everything new lives under "Watch-Terminal/Workstation dressing",
     /// baked into one mesh per material. Re-running rebuilds that child, so the pass is idempotent.
     /// </para>
@@ -153,6 +153,7 @@ namespace TheLastWatcher.MapGen
             Model(props, "binoculars", .19f, new Vector3(.67f, Top, -.40f), 25f, .35f, .2f);
             Model(props, "clipboard", .30f, new Vector3(1.25f, Top, -.31f), -4f, .3f, 0f);
 
+            StationFurniture.FitTerminal(terminal, coordinator);
             var light = terminal.Find("Desk practical light")?.GetComponent<Light>();
             if (light)
             {
@@ -575,6 +576,49 @@ namespace TheLastWatcher.MapGen
 
         // ------------------------------------------------------------------ materials and textures
 
+        public static void RefreshTimber()
+        {
+            var top = AssetDatabase.LoadAssetAtPath<Material>("Assets/TheLastWatcher/Generated/Materials/WS_DeskTop.mat");
+            PrepareTimber(top);
+            AssetDatabase.SaveAssets();
+        }
+
+        private static void PrepareTimber(Material top)
+        {
+            // Poly Haven ARM is linear AO / roughness / metal. URP Lit samples metal in
+            // red, AO in green and smoothness in alpha. Share a single packed texture.
+            var path = Wood + "arm.png";
+            var importer = (TextureImporter)AssetImporter.GetAtPath(path);
+            if (importer.swizzleA != TextureImporterSwizzle.OneMinusG || importer.sRGBTexture)
+            {
+                importer.textureType = TextureImporterType.Default;
+                importer.sRGBTexture = false;
+                importer.alphaIsTransparency = false;
+                importer.alphaSource = TextureImporterAlphaSource.FromInput;
+                importer.mipmapEnabled = true;
+                importer.maxTextureSize = 2048;
+                importer.wrapMode = TextureWrapMode.Clamp;
+                importer.filterMode = FilterMode.Trilinear;
+                importer.anisoLevel = 4;
+                importer.swizzleR = TextureImporterSwizzle.B;
+                importer.swizzleG = TextureImporterSwizzle.R;
+                importer.swizzleA = TextureImporterSwizzle.OneMinusG;
+                importer.SaveAndReimport();
+            }
+            Textured(top, Wood + "Diffuse.jpg", Wood + "nor_gl.jpg", .79f, new Vector2(1f, .293f));
+            top.SetTextureOffset("_BaseMap", new Vector2(0, .33f));
+            var packed = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+            top.SetTexture("_MetallicGlossMap", packed);
+            top.SetTexture("_OcclusionMap", packed);
+            top.EnableKeyword("_METALLICSPECGLOSSMAP");
+            top.EnableKeyword("_OCCLUSIONMAP");
+            top.SetFloat("_Smoothness", .82f);
+            top.SetFloat("_OcclusionStrength", .76f);
+            top.SetColor("_BaseColor", new Color(.81f, .68f, .54f));
+            EditorUtility.SetDirty(top);
+            Debug.Log("Timber material ready: " + packed.format);
+        }
+
         private static void Textured(Material material, string diffusePath, string normalPath, float bump, Vector2? tiling = null)
         {
             var diffuse = AssetDatabase.LoadAssetAtPath<Texture2D>(diffusePath);
@@ -683,8 +727,8 @@ namespace TheLastWatcher.MapGen
 
             public Palette()
             {
-                DeskTop = LWAssets.Mat("WS_DeskTop", new Color(.70f, .55f, .42f), .30f);
-                Textured(DeskTop, Wood + "Diffuse.jpg", Wood + "nor_gl.jpg", .6f, new Vector2(1.6f, .47f));
+                DeskTop = LWAssets.Mat("WS_DeskTop", new Color(.81f, .68f, .54f), .82f);
+                PrepareTimber(DeskTop);
                 DeskTimber = LWAssets.Mat("WS_DeskTimber", new Color(.36f, .25f, .17f), .26f);
                 DrawerFront = LWAssets.Mat("WS_DrawerFront", new Color(.30f, .21f, .14f), .28f);
                 BrushedSteel = LWAssets.Mat("WS_BrushedSteel", new Color(.55f, .56f, .57f), .60f, .85f);

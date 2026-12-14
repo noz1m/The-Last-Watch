@@ -21,7 +21,7 @@ namespace TheLastWatch.Networking.Bootstrap
             for (var index = 0; index < tabs.Length; index++)
             {
                 var page = index;
-                actions[index] = () => Show(openPage == page ? -1 : page);
+                actions[index] = () => Show(page);
                 tabs[index].onClick.AddListener(actions[index]);
             }
             Show(-1);
@@ -43,7 +43,8 @@ namespace TheLastWatch.Networking.Bootstrap
         internal void ClosePage() => Show(-1);
 
         internal bool HasOpenPage => openPage >= 0;
-        internal void TogglePage(int page) => Show(openPage == page ? -1 : page);
+        internal void OpenPage(int page) => Show(page);
+        internal int SelectedPage => openPage;
 
         private void Show(int page)
         {

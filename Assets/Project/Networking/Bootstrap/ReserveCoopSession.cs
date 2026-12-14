@@ -32,6 +32,7 @@ namespace TheLastWatch.Networking.Bootstrap
             public string kind;
             public string code;
             public string world;
+            public string flood;
             public int state;
             public CoopAction action;
             public string incident;
@@ -89,7 +90,7 @@ namespace TheLastWatch.Networking.Bootstrap
         internal bool Connected => joined;
         internal bool IsGuest => guest;
         internal bool HasConnectionAttempt => connecting != null || (!PlayingOnline && link != null);
-        internal string Status { get; private set; } = "Play together over a local network.";
+        internal string Status { get; private set; } = "⟦common.play_together_over_a_local⟧";
         /// <summary>The host's latest rejection as shown to the guest, or empty before any. Read with <see cref="LastRejectionAt"/>.</summary>
         internal string LastRejection { get; private set; } = string.Empty;
         /// <summary><see cref="Time.realtimeSinceStartupAsDouble"/> when <see cref="LastRejection"/> arrived.</summary>
@@ -122,7 +123,7 @@ namespace TheLastWatch.Networking.Bootstrap
             catch (SocketException)
             {
                 next.Stop();
-                Status = "Could not open the co-op port. Close other hosting sessions and retry.";
+                Status = "⟦common.could_not_open_the_co⟧";
             }
         }
 
@@ -132,7 +133,7 @@ namespace TheLastWatch.Networking.Bootstrap
             if (!IPAddress.TryParse(host?.Trim(), out var ip) || ip.AddressFamily != AddressFamily.InterNetwork ||
                 code == null || code.Length != 6 || !code.All(char.IsDigit))
             {
-                Status = "Enter the host IPv4 address and six-digit invite.";
+                Status = "⟦common.enter_the_host_ipv_address⟧";
                 return;
             }
 
@@ -140,7 +141,7 @@ namespace TheLastWatch.Networking.Bootstrap
             invite = code;
             connectionDeadline = Time.realtimeSinceStartupAsDouble + ConnectionTimeout;
             connection = connecting.ConnectAsync(ip, Port);
-            Status = "Connecting to the north tower…";
+            Status = "⟦common.connecting_to_the_north_tower⟧";
         }
 
         internal void Stop()
@@ -157,7 +158,7 @@ namespace TheLastWatch.Networking.Bootstrap
                 return;
             }
             GetComponent<WorldAutoSaveController>().enabled = true;
-            Status = "Play together over a local network.";
+            Status = "⟦common.play_together_over_a_local⟧";
             controller.Refresh();
         }
 
@@ -192,13 +193,13 @@ namespace TheLastWatch.Networking.Bootstrap
             {
                 if (!Receive(json, now))
                 {
-                    LostConnection("Invite rejected or incompatible co-op data.");
+                    LostConnection("⟦common.invite_rejected_or_incompatible_co⟧");
                     return;
                 }
             }
             if (!link.Open || now > (joined ? lastReceive + ConnectionTimeout : connectionDeadline))
             {
-                LostConnection(link.Error ?? "The connection closed or timed out.");
+                LostConnection(link.Error ?? "⟦common.the_connection_closed_or_timed⟧");
                 return;
             }
             if (!joined) return;
@@ -234,7 +235,7 @@ namespace TheLastWatch.Networking.Bootstrap
             }
             if (!connection.IsCompleted && now <= connectionDeadline) return;
             CloseConnecting();
-            Status = "Connection failed. Check the host address and Wi-Fi.";
+            Status = "⟦common.connection_failed_check_the_host⟧";
         }
 
         private bool Receive(string json, double now)
@@ -250,7 +251,7 @@ namespace TheLastWatch.Networking.Bootstrap
                     {
                         joined = true;
                         nextCommandWindow = now;
-                        Status = "Connected · North Tower";
+                        Status = "⟦common.connected_north_tower⟧";
                         Send(new Packet { kind = "welcome" });
                         SendSnapshot();
                         return true;
@@ -265,7 +266,7 @@ namespace TheLastWatch.Networking.Bootstrap
                         GetComponent<WorldAutoSaveController>().enabled = false;
                         controller.AssignTower(TowerId.South);
                         player.MoveToTower(southTower);
-                        Status = "Connected · South Tower";
+                        Status = "⟦common.connected_south_tower⟧";
                         return true;
                     }
                     return false;
@@ -300,8 +301,8 @@ namespace TheLastWatch.Networking.Bootstrap
                         return true;
                     case "rejected" when guest:
                         Status = string.IsNullOrEmpty(message.code)
-                            ? "Действие недоступно. Проверьте текущий статус вызова."
-                            : "Хост отклонил: " + (RejectionTexts.TryGetValue(message.code, out var text) ? text : message.code);
+                            ? "⟦reserveCoopSession.action_unavailable_check_call_status⟧"
+                            : "⟦reserveCoopSession.host_declined⟧" + (RejectionTexts.TryGetValue(message.code, out var text) ? text : message.code);
                         LastRejection = Status;
                         LastRejectionAt = Time.realtimeSinceStartupAsDouble;
                         return true;
@@ -323,37 +324,37 @@ namespace TheLastWatch.Networking.Bootstrap
         /// </summary>
         private static readonly Dictionary<string, string> RejectionTexts = new()
         {
-            ["A tower can only dispatch its own patrol units."] = "башня может отправлять только свои бригады.",
-            ["Only an available patrol unit can be assigned."] = "бригада занята.",
-            ["Only an open incident can be assigned."] = "происшествие уже не ожидает отправки.",
-            ["Only an assigned incident can be resolved."] = "закрыть можно только происшествие с назначенной бригадой.",
-            ["The incident requires a different unit specialization."] = "нужна бригада другой специализации.",
-            ["The patrol is still en route."] = "бригада ещё в пути.",
-            ["There are no open incidents."] = "нет открытых происшествий.",
-            ["The incident has not been published yet."] = "происшествие ещё не опубликовано координатором.",
-            ["Only the coordinator can publish an incident."] = "публикует происшествие только координатор (башня Б).",
-            ["Incident was not found."] = "происшествие не найдено.",
-            ["An incident with this id already exists."] = "происшествие с таким ID уже есть.",
-            ["The tower cannot observe the incident sector."] = "сектор не виден с этой башни.",
-            ["Only the coordinator can set incident priority."] = "приоритет задаёт только координатор (башня Б).",
-            ["An active assistance request already exists for this incident."] = "запрос помощи по этому происшествию уже отправлен.",
-            ["An assistance request with this id already exists."] = "запрос помощи с таким ID уже есть.",
-            ["Assistance must be requested from the other tower."] = "помощь запрашивают у другой башни.",
-            ["Only incidents awaiting dispatch can receive assistance requests."] = "помощь можно запросить только для происшествия, ожидающего отправки.",
-            ["Only the target tower can accept its assistance request."] = "принять запрос может только башня, которой он адресован.",
-            ["Only a requested assistance task can be accepted."] = "этот запрос помощи уже обработан.",
-            ["Only an accepted assistance task can be completed."] = "завершить можно только принятый запрос помощи.",
-            ["Assistance request was not found."] = "запрос помощи не найден.",
-            ["No pending assistance request was found."] = "нет ожидающих запросов помощи.",
-            ["No accepted assistance request was found."] = "нет принятых запросов помощи.",
-            ["The assistance incident is no longer pending."] = "происшествие по запросу уже не ожидает помощи.",
-            ["The assistance assignment is invalid."] = "назначение по запросу помощи недействительно."
+            ["A tower can only dispatch its own patrol units."] = "⟦reserveCoopSession.only_your_own_teams_can⟧",
+            ["Only an available patrol unit can be assigned."] = "⟦reserveCoopSession.team_busy⟧",
+            ["Only an open incident can be assigned."] = "⟦reserveCoopSession.incident_no_longer_awaiting_dispatch⟧",
+            ["Only an assigned incident can be resolved."] = "⟦reserveCoopSession.assign_a_team_before_closing⟧",
+            ["The incident requires a different unit specialization."] = "⟦reserveCoopSession.different_team_specialty_required⟧",
+            ["The patrol is still en route."] = "⟦reserveCoopSession.team_still_en_route⟧",
+            ["There are no open incidents."] = "⟦reserveCoopSession.no_open_incidents⟧",
+            ["The incident has not been published yet."] = "⟦reserveCoopSession.coordinator_has_yet_to_publish⟧",
+            ["Only the coordinator can publish an incident."] = "⟦reserveCoopSession.only_tower_b_can_publish⟧",
+            ["Incident was not found."] = "⟦reserveCoopSession.incident_missing⟧",
+            ["An incident with this id already exists."] = "⟦reserveCoopSession.incident_id_already_exists⟧",
+            ["The tower cannot observe the incident sector."] = "⟦reserveCoopSession.sector_outside_tower_view⟧",
+            ["Only the coordinator can set incident priority."] = "⟦reserveCoopSession.only_tower_b_can_set⟧",
+            ["An active assistance request already exists for this incident."] = "⟦reserveCoopSession.help_already_requested⟧",
+            ["An assistance request with this id already exists."] = "⟦reserveCoopSession.request_id_already_exists⟧",
+            ["Assistance must be requested from the other tower."] = "⟦reserveCoopSession.request_help_from_the_other⟧",
+            ["Only incidents awaiting dispatch can receive assistance requests."] = "⟦reserveCoopSession.only_incidents_awaiting_dispatch_qualify⟧",
+            ["Only the target tower can accept its assistance request."] = "⟦reserveCoopSession.only_recipient_can_accept⟧",
+            ["Only a requested assistance task can be accepted."] = "⟦reserveCoopSession.request_already_handled⟧",
+            ["Only an accepted assistance task can be completed."] = "⟦reserveCoopSession.only_accepted_requests_can_be⟧",
+            ["Assistance request was not found."] = "⟦reserveCoopSession.request_missing⟧",
+            ["No pending assistance request was found."] = "⟦reserveCoopSession.no_pending_requests⟧",
+            ["No accepted assistance request was found."] = "⟦reserveCoopSession.no_accepted_requests⟧",
+            ["The assistance incident is no longer pending."] = "⟦reserveCoopSession.incident_no_longer_awaiting_help⟧",
+            ["The assistance assignment is invalid."] = "⟦reserveCoopSession.invalid_help_assignment⟧"
         };
 
         /// <summary>Applies a guest command on the host. On failure <paramref name="reason"/> explains why and is sent back to the guest.</summary>
         private bool TryApplyRemoteAction(Packet message, out string reason)
         {
-            reason = "Хост не принял действие.";
+            reason = "⟦reserveCoopSession.host_declined_action⟧";
             try
             {
                 if (message.action == CoopAction.ToggleSpotlight)
@@ -392,6 +393,7 @@ namespace TheLastWatch.Networking.Bootstrap
             Send(new Packet
             {
                 kind = "world",
+                flood = root.Flood.Active ? JsonUtility.ToJson(root.Flood.Game) : null,
                 world = Convert.ToBase64String(serializer.Serialize(root.WorldSnapshots.Capture())),
                 state = (int)root.Session.State,
                 requests = requests.ToArray(),
@@ -413,6 +415,7 @@ namespace TheLastWatch.Networking.Bootstrap
             GetComponent<ReserveInfrastructure>()?.ApplyMask(message.gates);
             northSpotlights?.ApplyMask(message.spotlights);
             southSpotlights?.ApplyMask(message.spotlights >> TowerSpotlights.Count);
+            root.Flood.Replicate(message.flood);
             root.Session.ApplyReplicatedState((GameSessionState)message.state);
             controller.UpdateReplica();
             GetComponent<ReserveIncidentSignals>().Refresh();
@@ -444,7 +447,7 @@ namespace TheLastWatch.Networking.Bootstrap
             link.Send(JsonUtility.ToJson(message));
         }
 
-        private void SetHostStatus() => Status = $"Host {address}:{Port}   Invite {invite}";
+        private void SetHostStatus() => Status = $"⟦common.host_invite¦{address}¦{Port}¦{invite}⟧";
 
         private void LostConnection(string explanation)
         {
@@ -454,7 +457,7 @@ namespace TheLastWatch.Networking.Bootstrap
                 SetHostStatus();
                 return;
             }
-            Status = guest ? "Partner disconnected. Leave co-op to return to solo." : explanation;
+            Status = guest ? "⟦common.partner_disconnected_leave_co_op⟧" : explanation;
         }
 
         private void CloseLink()
@@ -507,11 +510,11 @@ namespace TheLastWatch.Networking.Bootstrap
                     .SelectMany(network => network.GetIPProperties().UnicastAddresses)
                     .Select(entry => entry.Address)
                     .FirstOrDefault(ip => ip.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(ip))
-                    ?.ToString() ?? "IPv4 unavailable";
+                    ?.ToString() ?? "⟦common.ipv_unavailable⟧";
             }
             catch (NetworkInformationException)
             {
-                return "IPv4 unavailable";
+                return "⟦common.ipv_unavailable⟧";
             }
         }
     }

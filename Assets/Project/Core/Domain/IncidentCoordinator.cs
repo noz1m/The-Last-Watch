@@ -278,7 +278,16 @@ namespace TheLastWatch.Core.Domain
             foreach (var incident in incidents.Values)
             {
                 var wasEscalated = incident.WasEscalated;
-                incident.Advance(elapsed, escalationThreshold);
+                // Count the entire response time, including travel, but never penalize the
+                // player for automatic work or the return trip. A tick can span arrival.
+                bool onTime = false;
+                if (incident.HasFieldResponse && incident.Status == IncidentStatus.Assigned)
+                {
+                    var remaining = roster.Get(incident.AssignedUnitId).TravelRemaining;
+                    onTime = remaining == TimeSpan.Zero ||
+                        (remaining <= elapsed && remaining < escalationThreshold - incident.Age);
+                }
+                incident.Advance(elapsed, onTime ? TimeSpan.MaxValue : escalationThreshold);
                 var newlyEscalated = !wasEscalated && incident.WasEscalated;
                 if (newlyEscalated)
                 {

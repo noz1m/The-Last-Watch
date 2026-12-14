@@ -46,7 +46,7 @@ namespace TheLastWatch.Networking.Bootstrap
             GameSessionStateChangedEventArgs args
         )
         {
-            if (!saveOnFinish || args.CurrentState != GameSessionState.Finished)
+            if (root.Flood.Active || !saveOnFinish || args.CurrentState != GameSessionState.Finished)
             {
                 return;
             }

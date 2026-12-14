@@ -70,10 +70,6 @@ namespace TheLastWatcher.MapGen
             var watcherModels = new[] { WatcherMesh(0), WatcherMesh(1), WatcherMesh(2) };
             var mistRoot = root.Find("Lookout mist");
             if (mistRoot) Object.DestroyImmediate(mistRoot.gameObject);
-            mistRoot = new GameObject("Lookout mist").transform;
-            mistRoot.SetParent(root, false);
-            var mistMesh = AssetDatabase.LoadAssetAtPath<Mesh>(LWAssets.Root + "/Meshes/Forest_LowMist.asset");
-            var mistMaterial = AssetDatabase.LoadAssetAtPath<Material>(LWAssets.Root + "/Materials/Forest_LowMist.mat");
             var lookout = new[] { GameObject.Find("Prototype-Tower-Room"), GameObject.Find("South watchtower") };
             for (int i = 0; i < lookout.Length; i++)
             {
@@ -97,16 +93,6 @@ namespace TheLastWatcher.MapGen
                 }
                 ApplyLods(group, levels, .055f, .022f, .006f);
                 ConfigureAnimal(shadow, habitat, ReserveWildlife.Species.Watcher, 9071 + i * 371, levels);
-                var banks = new GameObject($"Hollow near lookout {i + 1}", typeof(MeshFilter), typeof(MeshRenderer));
-                banks.transform.SetParent(mistRoot, false);
-                banks.GetComponent<MeshFilter>().sharedMesh = mistMesh;
-                var mist = banks.GetComponent<MeshRenderer>();
-                mist.sharedMaterial = mistMaterial;
-                mist.shadowCastingMode = ShadowCastingMode.Off;
-                mist.receiveShadows = false;
-                var mistCenter = location - facing.normalized * 14f;
-                mistCenter.y = terrain.SampleHeight(mistCenter) + terrain.GetPosition().y - 1.05f;
-                banks.transform.SetPositionAndRotation(mistCenter, Quaternion.Euler(0, 11f + i * 33f, 0));
                 Debug.Log($"Binocular sightline {i + 1} · {Vector3.Distance(view.position, location):F0} m · {location:F1}");
             }
 

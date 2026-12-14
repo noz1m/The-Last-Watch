@@ -75,7 +75,7 @@ Shader "The Last Watch/Painted Sign"
                 clip(alpha - .002h);
                 half3 normal = NormalizeNormalPerPixel(input.normal);
                 half3 illumination = max(SampleSH(normal), 0);
-                illumination += DiffuseInk(GetMainLight(TransformWorldToShadowCoord(input.world)), normal);
+                illumination += DiffuseInk(GetMainLight(TransformWorldToShadowCoord(input.world), input.world, half4(1, 1, 1, 1)), normal);
                 InputData inputData = (InputData)0;
                 inputData.positionWS = input.world;
                 inputData.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(input.position);

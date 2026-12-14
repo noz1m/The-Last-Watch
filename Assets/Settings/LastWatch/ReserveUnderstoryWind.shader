@@ -75,11 +75,15 @@ Shader "The Last Watch/Understory Wind"
             half4 Frag(Varyings input) : SV_Target
             {
                 half3 normal = normalize(input.normal);
-                Light sun = GetMainLight(TransformWorldToShadowCoord(input.world));
-                half direct = saturate(dot(sun.direction, normal) * .72h + .25h);
+                Light sun = GetMainLight(TransformWorldToShadowCoord(input.world), input.world, half4(1, 1, 1, 1));
+                // A little transmitted light keeps backlit grass readable under the canopy.
+                half ndl = dot(sun.direction, normal);
+                half direct = saturate(ndl * .72h + .25h) + .17h * saturate(-ndl);
                 half3 ambient = max(SampleSH(normal), SampleSH(half3(0, 1, 0)) * .64h);
                 half rootVariation = .85h + .15h * sin(input.world.x * .71 + sin(input.world.z * .47));
-                half3 blade = _BaseColor.rgb * lerp(.46h, 1.04h, input.colorAndFog.x) * rootVariation;
+                // Warmer tips and cool shaded roots, independent of camera distance.
+                half3 pigment = lerp(half3(.43h,.46h,.49h), half3(1.10h,1.04h,.95h), input.colorAndFog.x);
+                half3 blade = _BaseColor.rgb * pigment * rootVariation;
                 return half4(MixFog(blade * (ambient + direct * sun.color * sun.shadowAttenuation), input.colorAndFog.y), 1);
             }
             ENDHLSL

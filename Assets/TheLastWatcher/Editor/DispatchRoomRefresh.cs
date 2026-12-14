@@ -218,6 +218,8 @@ namespace TheLastWatcher.MapGen
             for (var i = 0; i < 4; i++)
                 Box(panel,"Channel key",-.13f + i * .074f,-.024f,-.100f,.039f,.019f,.012f,sage);
             Box(panel,"Selector",.128f,.022f,-.107f,.045f,.043f,.025f,brass);
+            StationFurniture.FitReceiver(group);
+            if (terminal.Find("Workstation dressing")) StationFurniture.FitTerminal(terminal, room.name == "South watchtower");
             foreach (var detail in panel.GetComponentsInChildren<MeshRenderer>())
                 detail.gameObject.isStatic = true;
 

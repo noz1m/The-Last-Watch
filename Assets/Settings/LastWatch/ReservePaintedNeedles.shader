@@ -117,7 +117,7 @@ Shader "The Last Watch/Painted Needles"
             {
                 half4 needles = SampleNeedles(input.uv);
                 half3 normal = normalize(input.normal) * IS_FRONT_VFACE(face, 1, -1);
-                Light sun = GetMainLight(TransformWorldToShadowCoord(input.world));
+                Light sun = GetMainLight(TransformWorldToShadowCoord(input.world), input.world, half4(1, 1, 1, 1));
                 half direct = saturate(dot(normal, sun.direction) * .79 + .21);
                 half transmission = saturate(dot(-normal, sun.direction)) * .24;
                 half3 ambient = max(SampleSH(normal), SampleSH(half3(0, 1, 0)) * .46);

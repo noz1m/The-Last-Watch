@@ -36,7 +36,7 @@ namespace TheLastWatch.Networking.Bootstrap
 
         private void HandleSessionStateChanged(object sender, GameSessionStateChangedEventArgs args)
         {
-            if (!seedOnSessionStart || seeded || args.CurrentState != GameSessionState.Running)
+            if (root.Flood.Active || !seedOnSessionStart || seeded || args.CurrentState != GameSessionState.Running)
             {
                 return;
             }

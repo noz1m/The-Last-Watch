@@ -37,6 +37,13 @@ namespace TheLastWatcher.MapGen
             var detail = new MeshBuilder(6);
             foreach (var part in hall.Cast<Transform>())
             {
+                if (part.name == "Apparatus bay pier")
+                {
+                    float x = part.localPosition.x;
+                    var pier = LWProps.BayPier(Mathf.Sign(x), Mathf.Abs(x) > 15.5f);
+                    part.localPosition = pier.center;
+                    part.localScale = pier.size; // Keep the original unit BoxCollider aligned.
+                }
                 Vector3 size = part.localScale;
                 var position = part.localPosition;
                 switch (part.name)
@@ -74,6 +81,8 @@ namespace TheLastWatcher.MapGen
                     Lathe(detail, 5, new Vector3(x + side * 4.99f, 0, 14.83f), Vector3.up, 12,
                         (0, .101f), (1.02f, .101f), (1.06f, .08f), (1.06f, 0));
                 }
+                // Close the gap between the sectional door and the lintel.
+                Box(detail,0,new Vector3(x,5.535f,13.71f),new Vector3(9.1f,.47f,.19f));
                 if (x < 0) continue;
                 for (int j = -2; j <= 2; j++)
                 {

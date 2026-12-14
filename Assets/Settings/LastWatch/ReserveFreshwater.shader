@@ -163,7 +163,7 @@ Shader "The Last Watch/Daylight Freshwater"
                 // Caustic projection: bright focused patches under shallow sunlit water.
                 // Fades exponentially with depth; zero in shadow.
                 half3 transmit = exp(-min(pathLength, 18) * _Absorption * float3(.81,.37,.26));
-                Light sun = GetMainLight(TransformWorldToShadowCoord(input.world));
+                Light sun = GetMainLight(TransformWorldToShadowCoord(input.world), input.world, half4(1, 1, 1, 1));
                 half lit = saturate(dot(normal, sun.direction)) * sun.shadowAttenuation;
                 if (_CausticsStrength > 0.001)
                 {

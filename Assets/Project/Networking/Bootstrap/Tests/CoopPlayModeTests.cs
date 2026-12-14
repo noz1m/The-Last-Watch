@@ -112,7 +112,7 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 var radio = root.GetComponent<DispatcherRadio>();
                 Assert.That(root.GetComponent<DispatcherStations>().TrySwitch(TowerId.South), Is.False);
                 Write(stream, "{\"version\":6,\"kind\":\"radio\",\"radio\":1}");
-                yield return Until(() => radio.LatestMessage.Contains("Report station status"));
+                yield return Until(() => radio.LatestMessage.Contains("Доложите обстановку"));
                 Assert.That(monitor.CamerasPowered, Is.True);
                 Assert.That(radio.SendCall(2), Is.True);
                 var response = ReadUntilKind(stream, "radio");

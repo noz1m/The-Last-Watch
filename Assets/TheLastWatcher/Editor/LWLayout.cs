@@ -75,7 +75,7 @@ namespace TheLastWatcher.MapGen
             new Camp("Лагерь «Озёрный»", "Lakeside Camp", "A", 0.80f, 0.79f, 4),
             new Camp("Туристический лагерь «Сосны»", "Pines Camp", "0", 0.20f, 0.45f, 4),
             new Camp("Лагерь «Речная долина»", "River Valley Camp", "B", 0.745f, 0.42f, 4),
-            new Camp("Лагерь «Лесное озеро»", "Forest Lake Camp", "B", 0.615f, 0.325f, 5),
+            new Camp("Лагерь «Лесное озеро»", "Forest Lake Camp", "B", 0.32895372f, 0.24511719f, 5),
             new Camp("Лагерь «Заречный»", "Riverside Camp", "B", 0.21f, 0.265f, 4),
         };
 

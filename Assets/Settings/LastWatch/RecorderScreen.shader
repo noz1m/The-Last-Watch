@@ -38,6 +38,8 @@ Shader "The Last Watch/Recorder Screen"
                 half3 source = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, input.uv).rgb;
                 half gray = dot(source, half3(0.2126, 0.7152, 0.0722));
                 half3 video = lerp(source, gray.xxx, 0.46) * half3(0.92, 1.0, 1.02);
+                // Lift low-exposure detail on the recorder while retaining black and flame highlights.
+                video *= 1.0h + 1.35h * (1.0h - smoothstep(.015h,.26h,gray));
                 float2 centered = 2.0 * input.uv - 1.0;
                 float vignette = 1.0 - 0.18 * dot(centered, centered);
                 float scanline = cos(input.uv.y * 1256.637) * saturate(1.0 - fwidth(input.uv.y) * 230.0);

@@ -254,23 +254,32 @@ namespace TheLastWatch.Networking.Bootstrap
         }
 
         /// <summary>Timecode, blinking ● REC and the signal line; text changes once a second.</summary>
+        private static void SetBlink(Graphic dot, bool on)
+        {
+            if (dot && dot.enabled != on) dot.enabled = on;
+        }
+
+        private static void PlaceClock(Graphic dot, Text clock, string stamp)
+        {
+            clock.text = stamp;
+            // The dot sits just left of the right-aligned «REC», whatever the font's width.
+            var right = clock.rectTransform.anchoredPosition.x + clock.rectTransform.sizeDelta.x;
+            dot.rectTransform.anchoredPosition = new Vector2(right - clock.preferredWidth - 16, dot.rectTransform.anchoredPosition.y);
+        }
+
         private void UpdateOsd()
         {
             if (!wall || !feedPanel.activeInHierarchy) return;
             var blink = powered && Time.unscaledTime % 1f < .6f;
-            foreach (var dot in new[] { wallRecDot, osdRecDot, statusRecDot })
-                if (dot) dot.enabled = blink;
+            SetBlink(wallRecDot, blink);
+            SetBlink(osdRecDot, blink);
+            SetBlink(statusRecDot, blink);
             var now = DateTime.Now;
             if (now.Second == clockSecond) return;
             clockSecond = now.Second;
             var stamp = $"REC   {now:dd.MM.yyyy   HH:mm:ss}";
-            foreach (var (dot, clock) in new[] { (wallRecDot, wallClock), (osdRecDot, osdClock) })
-            {
-                clock.text = stamp;
-                // The dot sits just left of the right-aligned «REC», whatever the font's width.
-                var right = clock.rectTransform.anchoredPosition.x + clock.rectTransform.sizeDelta.x;
-                dot.rectTransform.anchoredPosition = new Vector2(right - clock.preferredWidth - 16, dot.rectTransform.anchoredPosition.y);
-            }
+            PlaceClock(wallRecDot, wallClock, stamp);
+            PlaceClock(osdRecDot, osdClock, stamp);
             var rendered = powered && (selectedFeedChannel == ActiveChannel || feedRendered[ActiveChannel]);
             osdSignal.SetLocalized(!rendered ? "⟦surveillanceMonitor.no_signal⟧" : ThermalMode ? "⟦surveillanceMonitor.thermal⟧" : "⟦surveillanceMonitor.signal_ok⟧");
             osdSignal.color = rendered ? Ink : Warning;

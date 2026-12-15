@@ -16,6 +16,8 @@ namespace TheLastWatch.Networking.Bootstrap
 
         private readonly Dictionary<Font, Material> inks = new();
         private readonly List<(MeshRenderer Renderer, Material Original)> entries = new();
+        // Opacity last written to each entry's property block; NaN until first written.
+        private readonly List<float> writtenOpacity = new();
         private MaterialPropertyBlock properties;
 
         private void Awake()
@@ -39,6 +41,7 @@ namespace TheLastWatch.Networking.Bootstrap
                     RefreshAtlas(sign.font);
                 }
                 entries.Add((renderer, renderer.sharedMaterial));
+                writtenOpacity.Add(float.NaN);
                 renderer.sharedMaterial = ink;
             }
             Font.textureRebuilt += RefreshAtlas;
@@ -50,15 +53,19 @@ namespace TheLastWatch.Networking.Bootstrap
             if (!observer) return;
             // The observer is the character, so binocular and CCTV camera cuts don't reveal remote writing.
             var eye = observer.position + Vector3.up * 1.63f;
-            foreach (var entry in entries)
+            for (var i = 0; i < entries.Count; i++)
             {
-                var renderer = entry.Renderer;
+                var renderer = entries[i].Renderer;
                 if (!renderer) continue;
                 var distanceSquared = (renderer.transform.position - eye).sqrMagnitude;
                 var visible = distanceSquared < HiddenDistance * HiddenDistance;
                 if (renderer.enabled != visible) renderer.enabled = visible;
                 if (!visible) continue;
-                properties.SetFloat(Proximity, OpacityAtDistance(Mathf.Sqrt(distanceSquared)));
+                // Only a changed opacity needs a new property block.
+                var opacity = OpacityAtDistance(Mathf.Sqrt(distanceSquared));
+                if (Mathf.Abs(opacity - writtenOpacity[i]) < .002f) continue;
+                writtenOpacity[i] = opacity;
+                properties.SetFloat(Proximity, opacity);
                 renderer.SetPropertyBlock(properties);
             }
         }
@@ -80,6 +87,7 @@ namespace TheLastWatch.Networking.Bootstrap
                 entry.Renderer.enabled = true;
             }
             entries.Clear();
+            writtenOpacity.Clear();
             foreach (var ink in inks.Values) Destroy(ink);
             inks.Clear();
         }

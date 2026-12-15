@@ -810,7 +810,8 @@ namespace TheLastWatch.Networking.Bootstrap
                 report.AppendLine($"reserve fog strength: {fog.Strength:F2}");
             }
             var frames = new List<float>();
-            yield return SampleFrames(frames, null);
+            var hotspots = new System.Text.StringBuilder();
+            yield return SampleFrames(frames, null, null, "tower-A-desk", hotspots);
             report.AppendLine(FrameStats("tower-A-desk", frames));
 
             // 3. Tower A with the CCTV screen open, cycling every channel (CCTV is tower A only).
@@ -829,7 +830,7 @@ namespace TheLastWatch.Networking.Bootstrap
             {
                 if (surveillance.ChannelCount > 0) surveillance.PreviewChannel(switches % surveillance.ChannelCount);
                 switches++;
-            }, gpuFrames);
+            }, gpuFrames, "tower-A-cctv-switching", hotspots);
             measureSecurityForest = false;
             if (measuredSecurityViews > 0)
             {
@@ -856,8 +857,60 @@ namespace TheLastWatch.Networking.Bootstrap
             // 2. Tower B dispatcher seat (the "south-choose" frame).
             if (console.CaptureChooser(true)) { yield return new WaitForSecondsRealtime(.55f); console.CaptureChooser(true); }
             frames.Clear();
-            yield return SampleFrames(frames, null);
+            yield return SampleFrames(frames, null, null, "tower-B-desk", hotspots);
             report.AppendLine(FrameStats("tower-B-desk", frames));
+
+            // 4. Walking in tower B: the room, stairs and the world outside the windows, turning the view.
+            var player = FindAnyObjectByType<TowerPlayerController>();
+            if (player)
+            {
+                player.BeginWalking();
+                var walked = 0f;
+                frames.Clear();
+                yield return SampleFrames(frames, null, null, "tower-B-walking", hotspots, 8f, elapsed =>
+                {
+                    walked += elapsed;
+                    player.BenchmarkLook(elapsed * 70f, Mathf.Sin(walked * .7f) * 18f);
+                    player.Move(new Vector2(Mathf.Sin(walked * .9f), Mathf.Cos(walked * .45f)), Time.deltaTime);
+                });
+                report.AppendLine(FrameStats("tower-B-walking", frames));
+                player.TryUseDesk();
+            }
+
+            // 5. A longer stretch of the running shift at tower A: calls, crews, effects and radio arrive here.
+            if (console.CaptureChooser(false)) { yield return new WaitForSecondsRealtime(.55f); console.CaptureChooser(false); }
+            frames.Clear();
+            yield return SampleFrames(frames, null, null, "tower-A-shift-75s", hotspots, 75f);
+            report.AppendLine(FrameStats("tower-A-shift-75s", frames));
+            // 6. Night, rain and a blackout with emergency lighting (other light and shader variants), seated and walking.
+            var dayNight = FindAnyObjectByType<ReserveDayNight>();
+            var weatherState = FindAnyObjectByType<ReserveWeather>();
+            var power = FindAnyObjectByType<EmergencyPower>();
+            if (dayNight) dayNight.SetNight(true);
+            if (weatherState) weatherState.SetRain();
+            if (power) power.TriggerBlackout();
+            frames.Clear();
+            yield return SampleFrames(frames, null, null, "tower-A-night-blackout", hotspots, 4f);
+            report.AppendLine(FrameStats("tower-A-night-blackout", frames));
+            if (player)
+            {
+                player.BeginWalking();
+                var walkedNight = 0f;
+                frames.Clear();
+                yield return SampleFrames(frames, null, null, "tower-A-night-walking", hotspots, 5f, elapsed =>
+                {
+                    walkedNight += elapsed;
+                    player.BenchmarkLook(elapsed * 80f, Mathf.Sin(walkedNight * .8f) * 20f);
+                    player.Move(new Vector2(Mathf.Sin(walkedNight), Mathf.Cos(walkedNight * .5f)), Time.deltaTime);
+                });
+                report.AppendLine(FrameStats("tower-A-night-walking", frames));
+                player.TryUseDesk();
+            }
+            if (power) power.RestoreMainPower();
+            if (weatherState) weatherState.SetClear();
+            if (dayNight) dayNight.SetNight(false);
+            report.AppendLine("HOTSPOTS");
+            report.Append(hotspots);
             if (captureFog)
             {
                 yield return new WaitForEndOfFrame();
@@ -872,20 +925,29 @@ namespace TheLastWatch.Networking.Bootstrap
         }
 
         /// <summary>Warms up, then records Time.unscaledDeltaTime (ms) per frame; <paramref name="tick"/> runs at the start and every channel interval.</summary>
-        private static IEnumerator SampleFrames(List<float> frames, System.Action tick, List<float> gpuFrames = null)
+        private static IEnumerator SampleFrames(List<float> frames, System.Action tick, List<float> gpuFrames = null,
+            string scenario = null, System.Text.StringBuilder hotspots = null, float seconds = WorkstationSample,
+            System.Action<float> perFrame = null)
         {
             tick?.Invoke();
             var warmupEnd = Time.realtimeSinceStartup + WorkstationWarmup;
-            while (Time.realtimeSinceStartup < warmupEnd) yield return null;
+            while (Time.realtimeSinceStartup < warmupEnd)
+            {
+                perFrame?.Invoke(Time.unscaledDeltaTime);
+                yield return null;
+            }
+            using var probe = hotspots != null ? new FrameHotspotProbe() : null;
             var timings = gpuFrames != null && FrameTimingManager.IsFeatureEnabled() ? new FrameTiming[1] : null;
             ulong lastSample = 0;
-            var end = Time.realtimeSinceStartup + WorkstationSample;
+            var end = Time.realtimeSinceStartup + seconds;
             var nextTick = Time.realtimeSinceStartup + WorkstationChannelInterval;
             while (Time.realtimeSinceStartup < end)
             {
                 if (timings != null) FrameTimingManager.CaptureFrameTimings();
+                perFrame?.Invoke(Time.unscaledDeltaTime);
                 yield return null;
                 frames.Add(Time.unscaledDeltaTime * 1000f);
+                probe?.Sample(Time.unscaledDeltaTime * 1000f, 1000f / 40f);
                 if (timings != null && FrameTimingManager.GetLatestTimings(1, timings) == 1 &&
                     timings[0].gpuFrameTime > 0d && timings[0].frameStartTimestamp != lastSample)
                 {
@@ -896,6 +958,7 @@ namespace TheLastWatch.Networking.Bootstrap
                 tick();
                 nextTick += WorkstationChannelInterval;
             }
+            if (probe != null) hotspots.Append(probe.Report(scenario));
         }
 
         private static string FrameStats(string scenario, List<float> frames)

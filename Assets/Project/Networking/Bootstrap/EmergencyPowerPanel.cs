@@ -36,6 +36,8 @@ namespace TheLastWatch.Networking.Bootstrap
         private AudioSource panelAudio, humAudio, frictionAudio, roomAudio;
 
         private float leverAngle, leverVelocity, needleAngle = 26.7f, needleVelocity;
+        private bool hasApplied, appliedBlink;
+        private float appliedMainFactor, appliedEmergencyFactor, appliedArc;
         private float mainFactor = 1f, mainChangeTime = -10f, emergencyFactor, emergencyChangeTime = -10f, arcTime = -10f;
         private bool held, throwTargetOn, throwCommitted, appliedMain = true, appliedEmergency;
         private float throwFromAngle, lastProgress;
@@ -366,6 +368,23 @@ namespace TheLastWatch.Networking.Bootstrap
                     : Mathf.Clamp01(1f - sinceEmergency / .2f) * (emergencyFactor > 0f ? 1f : 0f);
             }
 
+            var blinkOn = !State.MainPower && !State.BreakerOn && Mathf.Repeat(now, 1.1f) < .45f;
+            var volts = State.MainPower ? 230f * Mathf.Ceil(mainFactor) : State.EmergencyLit ? 215f * Mathf.Ceil(emergencyFactor) : 0f;
+            var target = Mathf.Lerp(-50f, 50f, volts / 300f);
+            var sinceArc = now - arcTime;
+            var arc = sinceArc < .14f ? (1f - sinceArc / .14f) * (Mathf.PerlinNoise(now * 80f, 1.3f) * .8f + .4f) : 0f;
+            // Steady state (mains on or fully dark, needle at rest, no arc): every light, glow and sound already
+            // holds these values, so skip re-applying them each frame.
+            var needleSettled = Mathf.Abs(needleAngle - target) < .01f && Mathf.Abs(needleVelocity) < .01f;
+            if (!force && hasApplied && needleSettled && arc <= 0f && appliedArc <= 0f && blinkOn == appliedBlink &&
+                mainFactor == appliedMainFactor && emergencyFactor == appliedEmergencyFactor)
+                return;
+            hasApplied = true;
+            appliedMainFactor = mainFactor;
+            appliedEmergencyFactor = emergencyFactor;
+            appliedBlink = blinkOn;
+            appliedArc = arc;
+
             foreach (var (light, intensity) in mainLights)
                 if (light) light.intensity = intensity * mainFactor;
             foreach (var (renderer, colour) in mainGlow)
@@ -382,7 +401,6 @@ namespace TheLastWatch.Networking.Bootstrap
                 PowerPanelModel.Kit.SetGlow(material, settings.emergencyColor, 2.6f * emergencyFactor);
             }
 
-            var blinkOn = !State.MainPower && !State.BreakerOn && Mathf.Repeat(now, 1.1f) < .45f;
             PowerPanelModel.Kit.SetGlow(parts.MainLampMaterial, new Color(.25f, 1f, .35f), State.MainPower ? 2.2f * mainFactor : 0f);
             PowerPanelModel.Kit.SetGlow(parts.FaultLampMaterial, new Color(1f, .12f, .06f), blinkOn ? 3f : 0f);
             PowerPanelModel.Kit.SetGlow(parts.ReserveLampMaterial, new Color(1f, .55f, .1f), 2.4f * emergencyFactor);
@@ -390,14 +408,10 @@ namespace TheLastWatch.Networking.Bootstrap
             faultLight.enabled = blinkOn;
 
             // Voltmeter: ~230 V on mains, ~215 V on the emergency supply, 0 in the dark.
-            var volts = State.MainPower ? 230f * Mathf.Ceil(mainFactor) : State.EmergencyLit ? 215f * Mathf.Ceil(emergencyFactor) : 0f;
-            var target = Mathf.Lerp(-50f, 50f, volts / 300f);
             needleAngle = Mathf.SmoothDamp(needleAngle, target, ref needleVelocity, .12f, 900f, force ? 1f : Time.deltaTime);
             if (force) needleAngle = target;
             parts.Needle.localRotation = Quaternion.Euler(0f, 0f, -needleAngle);
 
-            var sinceArc = now - arcTime;
-            var arc = sinceArc < .14f ? (1f - sinceArc / .14f) * (Mathf.PerlinNoise(now * 80f, 1.3f) * .8f + .4f) : 0f;
             foreach (var glow in parts.ArcGlow) glow.enabled = arc > 0f;
             PowerPanelModel.Kit.SetGlow(parts.ArcMaterial, new Color(.55f, .75f, 1f), 9f * arc);
             sparkLight.intensity = 2.2f * arc;

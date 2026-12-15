@@ -270,6 +270,15 @@ namespace TheLastWatch.Networking.Bootstrap
             UpdateSwitchHandView();
         }
 
+        /// <summary>Turns the walking view as mouse look does (benchmark and capture driver).</summary>
+        internal void BenchmarkLook(float yawDelta, float pitchDegrees)
+        {
+            if (!IsWalking || IsUsingBinoculars) return;
+            yaw += yawDelta;
+            pitch = Mathf.Clamp(pitchDegrees, -78f, 78f);
+            transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+        }
+
         public void Move(Vector2 input, float elapsed, bool sprint = false)
         {
             if (!IsWalking || IsUsingBinoculars || elapsed <= 0f) return;

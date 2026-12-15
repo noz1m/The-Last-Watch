@@ -244,10 +244,19 @@ namespace TheLastWatch.Networking.Bootstrap
             return true;
         }
 
+        // The active tower's terminal, looked up once per tower switch rather than every frame.
+        private Transform deskSurfacesTower, deskTerminal;
+
         private void AttachDeskSurfaces()
         {
-            var terminal = stations.ActiveTowerTransform.Find("Watch-Terminal");
-            DeskLoom.Fit(terminal);
+            var tower = stations.ActiveTowerTransform;
+            if (tower != deskSurfacesTower || !deskTerminal)
+            {
+                deskSurfacesTower = tower;
+                deskTerminal = tower.Find("Watch-Terminal");
+                DeskLoom.Fit(deskTerminal);
+            }
+            var terminal = deskTerminal;
             if (consoleSurface.parent == terminal) return;
             ResetWorkspace();
             consoleSurface.SetParent(terminal, false);

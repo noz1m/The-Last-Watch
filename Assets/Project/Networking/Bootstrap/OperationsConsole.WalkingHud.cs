@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using static TheLastWatch.Networking.Bootstrap.OperationsUi;
@@ -43,10 +44,17 @@ namespace TheLastWatch.Networking.Bootstrap
             return (pill, key, action);
         }
 
-        private static void SetKeyPrompt(Text key, Text action, string keyText, string actionText)
+        // Resolved text each prompt was last laid out for: measuring preferredWidth generates the text again
+        // and resizing marks the canvas for a rebuild, so an unchanged prompt is left as it is.
+        private readonly Dictionary<Text, (string Key, string Action)> promptLayout = new();
+
+        private void SetKeyPrompt(Text key, Text action, string keyText, string actionText)
         {
             key.SetLocalized(keyText);
             action.SetLocalized(actionText);
+            if (promptLayout.TryGetValue(action, out var laidOut) && laidOut.Key == key.text && laidOut.Action == action.text)
+                return;
+            promptLayout[action] = (key.text, action.text);
             var cap = (RectTransform)key.transform.parent;
             var capWidth = Mathf.Max(PromptKeySize, key.preferredWidth + Spacing.S * 2);
             cap.sizeDelta = new Vector2(capWidth, PromptKeySize);

@@ -1,0 +1,19 @@
+{
+  "blackoutAtShiftSeconds": 180,
+  "restoreMainAfterSeconds": 0,
+  "mainFlickerOutSeconds": 1.7,
+  "mainFlickerInSeconds": 0.6,
+  "emergencyColor": { "r": 1.0, "g": 0.36, "b": 0.19, "a": 1.0 },
+  "emergencyIntensity": 3.4,
+  "emergencyRange": 7.5,
+  "emergencyStartSeconds": 0.55,
+  "roomAmbientScale": 0.3,
+  "approachSeconds": 0.42,
+  "reachStartSeconds": 0.16,
+  "reachSeconds": 0.42,
+  "throwSeconds": 0.72,
+  "holdSeconds": 0.1,
+  "releaseSeconds": 0.36,
+  "leverOffAngle": 60,
+  "volume": 0.8
+}

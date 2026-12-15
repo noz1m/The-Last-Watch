@@ -51,6 +51,7 @@ namespace TheLastWatch.Networking.Bootstrap
             EnsureComponent<ObservationCameraController>();
             EnsureComponent<CampTourists>();
             EnsureComponent<IncidentEffects>();
+            EnsureComponent<EmergencyPower>();
             Teams = EnsureComponent<RescueTeams>();
             Session = new GameSession();
             SessionService = new SessionApplicationService(Session);

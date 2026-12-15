@@ -34,13 +34,13 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 Assert.That(woman.transform.IsChildOf(GameObject.Find("Prototype-Tower-Room").transform), Is.True);
                 Assert.That(man.transform.IsChildOf(GameObject.Find("South watchtower").transform), Is.True);
 
-                GameObject.Find("БАШНЯ Б · КООРДИНАТОР").GetComponent<Button>().onClick.Invoke();
+                GameObject.Find("Башня Б · Координатор").GetComponent<Button>().onClick.Invoke();
                 yield return null;
                 Assert.That(stations.ActiveTower, Is.EqualTo(TowerId.South));
                 Assert.That(player.CurrentControlZone?.Tower, Is.EqualTo(TowerId.South));
                 Assert.That(radio.SendCall(1), Is.True);
                 Assert.That(radio.LatestMessage, Does.StartWith("Башня А •"));
-                GameObject.Find("БЫСТРАЯ ИГРА").GetComponent<Button>().onClick.Invoke();
+                GameObject.Find("Начать смену").GetComponent<Button>().onClick.Invoke();
                 Assert.That(player.IsWalking, Is.True);
                 player.TogglePerspective();
                 Assert.That(man.transform.parent, Is.SameAs(player.transform));

@@ -62,7 +62,7 @@ namespace TheLastWatch.Networking.Bootstrap
             return root;
         }
 
-        private static Transform Piece(Transform parent, PrimitiveType shape, string name, Vector3 position,
+        internal static Transform Piece(Transform parent, PrimitiveType shape, string name, Vector3 position,
             Vector3 scale, Color color, bool longitudinal = false)
         {
             var piece = GameObject.CreatePrimitive(shape);

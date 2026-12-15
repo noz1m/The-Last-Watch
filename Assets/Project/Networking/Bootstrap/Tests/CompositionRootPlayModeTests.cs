@@ -102,23 +102,25 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
         }
 #endif
 
-        internal static void ClickDeskDisplay(bool secondary, bool stayOnMap = false)
+        /// <summary>
+        /// Puts the seated player on one monitor's home screen, as Q does (UI task 5: sitting down opens the
+        /// first monitor directly, there is no "choose a monitor" step). <paramref name="stayOnMap"/> opens the
+        /// tactical map on the first monitor instead of its home screen.
+        /// </summary>
+        internal static void FocusDeskMonitor(bool secondary, bool stayOnMap = false)
         {
-            var canvasName = secondary ? "Desk surveillance controls" : "Desk operations screen";
-            var canvas = GameObject.Find(canvasName).GetComponent<Canvas>();
-            var screen = (RectTransform)canvas.transform;
-            var pointer = RectTransformUtility.WorldToScreenPoint(canvas.worldCamera, screen.TransformPoint(screen.rect.center));
             var console = Object.FindAnyObjectByType<OperationsConsole>();
-            var focus = typeof(OperationsConsole).GetMethod("TryFocusDeskDisplay", BindingFlags.Instance | BindingFlags.NonPublic);
-            Assert.That(focus.Invoke(console, new object[] { new Vector2(-20, -20) }), Is.False);
-            Assert.That(focus.Invoke(console, new object[] { pointer }), Is.True);
-            if (secondary) return;
-            var map = screen.Find("Left tactical display");
+            typeof(OperationsConsole).GetMethod("FocusMonitor", BindingFlags.Instance | BindingFlags.NonPublic)
+                .Invoke(console, new object[] { secondary, stayOnMap });
+            if (secondary || !stayOnMap) return;
+            var map = GameObject.Find("Desk operations screen").transform.Find("Left tactical display");
             Assert.IsTrue(map.gameObject.activeInHierarchy);
-            if (!stayOnMap)
-                map.GetComponentsInChildren<Button>().First(b =>
-                    b.GetComponentInChildren<Text>()?.SourceText() == "⟦map.console⟧").onClick.Invoke();
         }
+
+        /// <summary>Opens the pause menu the way Esc does at a monitor's home screen.</summary>
+        internal static void OpenPause() =>
+            typeof(OperationsConsole).GetMethod("TogglePause", BindingFlags.Instance | BindingFlags.NonPublic)
+                .Invoke(Object.FindAnyObjectByType<OperationsConsole>(), null);
 
         [UnityTest]
         public IEnumerator ReserveBlendsAmbientLayersAndTogglesFogWithM()
@@ -156,7 +158,7 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 typeof(ReserveAmbience).GetField("fadeSeconds", BindingFlags.Instance | BindingFlags.NonPublic)
                     .SetValue(ambience, .6f);
 
-                GameObject.Find("БЫСТРАЯ ИГРА").GetComponent<Button>().onClick.Invoke();
+                GameObject.Find("Начать смену").GetComponent<Button>().onClick.Invoke();
                 Assert.That(Object.FindAnyObjectByType<GameCompositionRoot>().Session.State, Is.EqualTo(GameSessionState.Running));
                 lighting.SetNight(false);
                 var daylightFill = RenderSettings.ambientSkyColor;
@@ -243,28 +245,23 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
             try
             {
                 yield return null;
-                GameObject.Find("БЫСТРАЯ ИГРА").GetComponent<Button>().onClick.Invoke();
+                GameObject.Find("Начать смену").GetComponent<Button>().onClick.Invoke();
                 Assert.That(Object.FindAnyObjectByType<GameCompositionRoot>().Session.State, Is.EqualTo(GameSessionState.Running));
                 Assert.That(GameObject.Find("Главное меню"), Is.Null);
                 Assert.That(GameObject.Find("Инструменты А"), Is.Null);
                 Assert.That(Object.FindAnyObjectByType<TowerPlayerController>().TryUseDesk(), Is.True);
                 yield return null;
-                Assert.That(GameObject.Find("Выбор монитора"), Is.Null);
-                var camera = Object.FindAnyObjectByType<ObservationCameraController>().TargetCamera;
-                var pairEye = camera.transform.position;
-                ClickDeskDisplay(false);
-                yield return null;
-                Assert.That(Vector3.Distance(pairEye, camera.transform.position), Is.GreaterThan(.5f));
+                // Sitting down opens the first monitor's home screen at once: no monitor choice, no session bar.
                 Assert.That(GameObject.Find("Инструменты А"), Is.Not.Null);
+                Assert.That(GameObject.Find("Управление сеансом"), Is.Null);
+                Assert.That(GameObject.Find("Monitor keys"), Is.Not.Null);
                 Assert.That(GameObject.Find("Камеры"), Is.Null);
                 Assert.That(GameObject.Find("Бинокль"), Is.Null);
-                var lighting = Object.FindAnyObjectByType<ReserveDayNight>();
-                var initial = lighting.IsNight;
-                GameObject.Find("День / Ночь").GetComponent<Button>().onClick.Invoke();
-                Assert.That(lighting.IsNight, Is.Not.EqualTo(initial));
-                GameObject.Find("Другая башня").GetComponent<Button>().onClick.Invoke();
+                OpenPause();
+                GameObject.Find("Сменить пост").GetComponent<Button>().onClick.Invoke();
+                Assert.That(GameObject.Find("Меню паузы"), Is.Null, "switching posts closes the pause menu");
                 yield return null;
-                ClickDeskDisplay(false);
+                FocusDeskMonitor(false);
                 yield return new WaitForSecondsRealtime(.25f);
                 Assert.That(GameObject.Find("Инструменты В"), Is.Not.Null);
                 Assert.That(GameObject.Find("Инструменты А"), Is.Null);
@@ -296,10 +293,10 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 GameObject.Find("Ворота Север").GetComponent<Button>().onClick.Invoke();
                 yield return new WaitForSecondsRealtime(.3f);
                 Assert.That(Quaternion.Angle(gate.localRotation, Quaternion.identity), Is.GreaterThan(1f));
-                GameObject.Find("Меню").GetComponent<Button>().onClick.Invoke();
+                OpenPause();
                 yield return new WaitForSecondsRealtime(.05f);
                 Assert.That(GameObject.Find("Меню паузы"), Is.Not.Null);
-                GameObject.Find("ПРОДОЛЖИТЬ").GetComponent<Button>().onClick.Invoke();
+                GameObject.Find("Продолжить").GetComponent<Button>().onClick.Invoke();
                 Assert.That(GameObject.Find("Меню паузы"), Is.Null);
             }
             finally
@@ -361,41 +358,40 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 GameObject.Find("Start Shift-Button").GetComponent<Button>().onClick.Invoke();
                 yield return null;
                 var player = Object.FindAnyObjectByType<TowerPlayerController>();
-                Assert.That(GameObject.Find("Walking actions"), Is.Null);
+                Assert.That(GameObject.Find("Walking hints"), Is.Not.Null, "the controls reminder shows when the shift starts");
                 Assert.That(player.TryUseDesk(), Is.True);
                 yield return null;
+                Assert.That(GameObject.Find("Walking hints"), Is.Null);
                 player.BeginWalking();
                 yield return null;
-                var actions = GameObject.Find("Walking actions").transform;
                 var perspective = player.IsThirdPerson;
-                actions.Find("V · Сменить вид").GetComponent<Button>().onClick.Invoke();
+                player.TogglePerspective();
                 Assert.That(player.IsThirdPerson, Is.Not.EqualTo(perspective));
-                actions.Find("V · Сменить вид").GetComponent<Button>().onClick.Invoke();
-                actions.Find("U · Фонарь").GetComponent<Button>().onClick.Invoke();
-                yield return null; // The walking update activates the flashlight model after the click.
+                player.TogglePerspective();
+                player.ToggleFlashlight();
+                yield return null; // The walking update activates the flashlight model after the toggle.
                 Assert.That(GameObject.Find("Personal flashlight"), Is.Not.Null);
                 Assert.That(player.TryUseDesk(), Is.True);
                 yield return null;
-                Assert.That(GameObject.Find("Walking actions"), Is.Null);
+                Assert.That(GameObject.Find("Walking hints"), Is.Null);
                 Assert.That(GameObject.Find("Personal flashlight"), Is.Null);
-                ClickDeskDisplay(true);
+                FocusDeskMonitor(true);
                 yield return null;
                 Assert.That(GameObject.Find("Камера 1 · 180°"), Is.Null);
                 Assert.That(monitor.IsOpen, Is.True);
                 Assert.That(GameObject.Find("Разделы видеонаблюдения"), Is.Null);
                 Assert.That(GameObject.Find("Recorder header"), Is.Null);
+                // Monitor A2 opens on an even wall: every channel the same 16:9 size, a click opens one full screen.
                 var recorder = GameObject.Find("CCTV-Panel").transform;
-                Assert.That(recorder.Find("Camera strip 5"), Is.Not.Null);
-                var thumbnailSize = ((RectTransform)recorder.Find("Camera strip 1")).rect.size;
-                Assert.That(thumbnailSize, Is.EqualTo(new Vector2(240, 135)));
-                for (var slot = 1; slot <= 5; slot++)
-                    Assert.That(((RectTransform)recorder.Find($"Camera strip {slot}")).rect.size, Is.EqualTo(thumbnailSize));
-                for (var slot = 1; slot <= 3; slot++)
-                    Assert.That(((RectTransform)recorder.Find($"Feed preview {slot}")).rect.size, Is.EqualTo(thumbnailSize));
-                var shortcut = recorder.Find("Camera strip 1").GetComponent<Button>();
-                var previousChannel = monitor.ActiveChannel;
-                shortcut.onClick.Invoke();
-                Assert.That(monitor.ActiveChannel, Is.Not.EqualTo(previousChannel));
+                Assert.That(monitor.ShowsWall, Is.True);
+                var wall = recorder.Find("Camera wall");
+                var tileSize = ((RectTransform)wall.Find("Camera tile 01")).rect.size;
+                Assert.That(tileSize.x / tileSize.y, Is.EqualTo(16f / 9f).Within(.01f));
+                for (var channel = 1; channel <= monitor.ChannelCount; channel++)
+                    Assert.That(((RectTransform)wall.Find($"Camera tile {channel:00}")).rect.size, Is.EqualTo(tileSize));
+                wall.Find("Camera tile 03").GetComponent<Button>().onClick.Invoke();
+                Assert.That(monitor.ActiveChannel, Is.EqualTo(2));
+                Assert.That(monitor.ShowsWall, Is.False);
                 var panorama = GameObject.Find("Close CCTV-Button").GetComponent<Button>();
                 panorama.onClick.Invoke();
                 yield return null;
@@ -420,6 +416,7 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 Assert.That(tracking.CanRead, Is.False);
                 Assert.That(stations.ActiveTower, Is.EqualTo(TowerId.North));
                 Assert.That(monitor.HasCameraAccess, Is.True);
+                monitor.PreviewChannel(0);
                 var next = GameObject.Find("Next Camera-Button").GetComponent<Button>();
                 var caption = GameObject.Find("CCTV-Caption").GetComponent<Text>();
                 var labels = new System.Collections.Generic.HashSet<string>();
@@ -434,7 +431,7 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 Assert.That(monitor.HasCameraAccess, Is.True);
                 yield return new WaitForSecondsRealtime(.25f);
                 Assert.IsFalse(monitor.IsOpen);
-                ClickDeskDisplay(true);
+                FocusDeskMonitor(true);
                 yield return null;
                 Assert.IsTrue(monitor.IsOpen);
                 Assert.IsTrue(panorama.gameObject.activeInHierarchy);
@@ -530,7 +527,7 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 InputSystem.QueueStateEvent(keyboard, new KeyboardState());
                 Assert.That(Object.FindAnyObjectByType<TowerPlayerController>().TryUseDesk(), Is.True);
                 yield return null;
-                ClickDeskDisplay(false);
+                FocusDeskMonitor(false);
                 yield return null;
                 var chair = north.Find("Dispatch furnishings/Dispatch chair");
                 Assert.That(chair.GetComponentInChildren<Animator>().GetBool("Seated"), Is.True);
@@ -576,12 +573,11 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 InputSystem.QueueStateEvent(keyboard, new KeyboardState());
                 yield return null;
                 var nightIntensity = lighting.GetComponent<Light>().intensity;
-                var rainButton = GameObject.Find("Дождь").GetComponent<Button>();
-                var dayButton = GameObject.Find("День / Ночь").GetComponent<Button>();
-                rainButton.onClick.Invoke();
+                // Day/night and rain are world state, not desk controls, since UI task 5: drive them directly.
+                Object.FindAnyObjectByType<ReserveWeather>().SetRaining(true);
                 CheckWeather(true);
                 Assert.That(lighting.IsNight, Is.True, "A new shift starts at night.");
-                dayButton.onClick.Invoke();
+                lighting.SetNight(!lighting.IsNight);
                 var key = lighting.GetComponent<Light>();
                 var daySky = RenderSettings.skybox;
                 var dayIntensity = key.intensity;
@@ -591,7 +587,7 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 var northLake = GameObject.Find("Lake_NorthLake").GetComponent<MeshRenderer>();
                 var northDayWater = northLake.sharedMaterial;
                 Assert.That(lighting.IsNight, Is.False);
-                dayButton.onClick.Invoke();
+                lighting.SetNight(!lighting.IsNight);
                 Assert.That(lighting.IsNight, Is.True);
                 Assert.That(RenderSettings.skybox, Is.Not.SameAs(daySky));
                 Assert.That(key.intensity, Is.EqualTo(nightIntensity));
@@ -601,10 +597,10 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 Assert.That(northLake.sharedMaterial, Is.Not.SameAs(lake.sharedMaterial));
                 Assert.That(northLake.sharedMaterial.GetFloat("_GlintStrength"), Is.LessThan(.03f));
                 CheckWeather(true);
-                rainButton.onClick.Invoke();
+                Object.FindAnyObjectByType<ReserveWeather>().SetRaining(false);
                 CheckWeather(false);
                 Assert.That(lighting.IsNight, Is.True);
-                dayButton.onClick.Invoke();
+                lighting.SetNight(!lighting.IsNight);
                 Assert.That(lighting.IsNight, Is.False);
                 Assert.That(RenderSettings.skybox, Is.SameAs(daySky));
                 Assert.That(key.intensity, Is.EqualTo(dayIntensity));
@@ -640,7 +636,7 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
             try
             {
                 yield return null;
-                GameObject.Find("БЫСТРАЯ ИГРА").GetComponent<Button>().onClick.Invoke();
+                GameObject.Find("Начать смену").GetComponent<Button>().onClick.Invoke();
                 var motor = Object.FindAnyObjectByType<TowerPlayerController>().GetComponent<CharacterController>();
                 foreach (var name in new[] {"Prototype-Tower-Room", "South watchtower"})
                 {
@@ -812,8 +808,8 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 Assert.That(radio.LatestMessage, Does.Contain("Принято."));
                 StandIn("Receiver interaction");
                 yield return Press(Key.T);
-                Assert.That(GameObject.Find("Сообщение рации").GetComponentInChildren<Text>().text,
-                    Is.EqualTo(radio.LatestMessage));
+                Assert.That(GameObject.Find("Сообщение рации").transform.Find("Body").GetComponent<Text>().SourceText(),
+                    Is.EqualTo(radio.LatestBody));
 
                 StandIn("Radio patch panel interaction");
                 yield return Press(Key.R);
@@ -842,7 +838,7 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 Assert.That(GameObject.Find("Desk surveillance controls").transform.Find("Координация бригад/Радиосвязь"), Is.Null);
                 yield return Press(Key.Escape);
                 Assert.That(Time.timeScale, Is.Zero);
-                GameObject.Find("ПРОДОЛЖИТЬ").GetComponent<Button>().onClick.Invoke();
+                GameObject.Find("Продолжить").GetComponent<Button>().onClick.Invoke();
                 Assert.That(Time.timeScale, Is.EqualTo(scale));
                 Assert.That(player.IsInterfaceOpen, Is.False);
             }
@@ -1058,13 +1054,13 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
 
                 Assert.That(select.interactable, Is.False);
                 yield return null;
-                ExecuteEvents.Execute(GameObject.Find("БЫСТРАЯ ИГРА"), click, ExecuteEvents.pointerClickHandler);
+                ExecuteEvents.Execute(GameObject.Find("Начать смену"), click, ExecuteEvents.pointerClickHandler);
                 root.IncidentService.Publish(TowerId.South, "demo-lost-tourist");
                 root.IncidentService.Publish(TowerId.South, "demo-fire"); // game sources create unpublished signals
                 Assert.That(hint.text, Does.Contain("Выбрано · Пожар / Южный лес"));
                 Assert.That(Object.FindAnyObjectByType<TowerPlayerController>().TryUseDesk(), Is.True);
                 yield return null;
-                ClickDeskDisplay(false);
+                FocusDeskMonitor(false);
                 yield return null;
                 GameObject.Find("Журнал").GetComponent<Button>().onClick.Invoke();
                 yield return null;
@@ -1122,14 +1118,14 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 Assert.That(start.GetComponentInParent<GraphicRaycaster>(), Is.Not.Null);
                 var click = new PointerEventData(eventSystem) { button = PointerEventData.InputButton.Left };
                 yield return null;
-                Assert.That(ExecuteEvents.Execute(GameObject.Find("БЫСТРАЯ ИГРА"), click, ExecuteEvents.pointerClickHandler), Is.True);
+                Assert.That(ExecuteEvents.Execute(GameObject.Find("Начать смену"), click, ExecuteEvents.pointerClickHandler), Is.True);
                 Assert.That(root.Session.State, Is.EqualTo(GameSessionState.Running));
                 root.IncidentService.Publish(TowerId.South, "demo-lost-tourist");
                 root.IncidentService.Publish(TowerId.South, "demo-fire"); // game sources create unpublished signals
                 yield return null;
                 Assert.That(Object.FindAnyObjectByType<TowerPlayerController>().TryUseDesk(), Is.True);
                 yield return null;
-                ClickDeskDisplay(false);
+                FocusDeskMonitor(false);
                 yield return null;
                 GameObject.Find("Развернуть карту").GetComponent<Button>().onClick.Invoke();
                 yield return null;

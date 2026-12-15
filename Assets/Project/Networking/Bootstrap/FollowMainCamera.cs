@@ -9,13 +9,20 @@ namespace TheLastWatch.Networking.Bootstrap
     [DisallowMultipleComponent]
     public sealed class FollowMainCamera : MonoBehaviour
     {
+        private Transform _camTransform;
+
         private void LateUpdate()
         {
-            var cam = Camera.main;
-            if (cam == null) return;
+            if (!_camTransform)
+            {
+                var cam = Camera.main;
+                if (cam == null) return;
+                _camTransform = cam.transform;
+            }
             var pos = transform.position;
-            pos.x = cam.transform.position.x;
-            pos.z = cam.transform.position.z;
+            var camPos = _camTransform.position;
+            pos.x = camPos.x;
+            pos.z = camPos.z;
             transform.position = pos;
         }
     }

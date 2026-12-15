@@ -17,11 +17,15 @@ public sealed class ReserveAtmosphere : MonoBehaviour
 
     Transform _camT;
     ReserveDayNight _dayNight;
+    bool _dayNightChecked;
+    int _appliedNight = -1;
 
     void OnEnable()
     {
         RefreshCam();
-        if (_dayNight == null) _dayNight = FindAnyObjectByType<ReserveDayNight>();
+        _dayNightChecked = false;
+        _appliedNight = -1;
+        if (_dayNight == null) { _dayNight = FindAnyObjectByType<ReserveDayNight>(); _dayNightChecked = true; }
     }
 
     void RefreshCam()
@@ -33,15 +37,20 @@ public sealed class ReserveAtmosphere : MonoBehaviour
     void LateUpdate()
     {
         if (_camT == null) { RefreshCam(); return; }
-        if (_dayNight == null) _dayNight = FindAnyObjectByType<ReserveDayNight>();
+        if (!_dayNightChecked) { _dayNight = FindAnyObjectByType<ReserveDayNight>(); _dayNightChecked = true; }
 
         transform.position = Vector3.MoveTowards(
             transform.position, _camT.position, k_FollowSpeed * Time.deltaTime);
 
-        bool night = IsNight();
-        SetRate(_leaves,    night ? 0f : k_LeafRate);
-        SetRate(_pollen,    night ? 0f : k_PollenRate);
-        SetRate(_fireflies, night ? k_FireflyRate : 0f);
+        int night = IsNight() ? 1 : 0;
+        if (night != _appliedNight)
+        {
+            _appliedNight = night;
+            bool isNight = night == 1;
+            SetRate(_leaves,    isNight ? 0f : k_LeafRate);
+            SetRate(_pollen,    isNight ? 0f : k_PollenRate);
+            SetRate(_fireflies, isNight ? k_FireflyRate : 0f);
+        }
     }
 
     bool IsNight()

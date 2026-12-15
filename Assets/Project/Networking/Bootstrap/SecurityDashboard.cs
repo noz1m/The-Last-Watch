@@ -82,7 +82,7 @@ namespace TheLastWatch.Networking.Bootstrap
             Label(header, fullScreen ? "⟦operationsConsole.reserve_map⟧" : "⟦securityDashboard.security_dashboard⟧", new Rect(16, 8, 282, 42), 24, Ink);
             roleLabel = Label(header, "", new Rect(306, 11, 255, 36), 15, Accent);
             duty = Label(header, "", new Rect(570, 11, 135, 36), 14, Accent, TextAnchor.MiddleCenter);
-            var back = Button(header, deskMonitor ? "⟦securityDashboard.dispatch⟧" : "⟦securityDashboard.close⟧", new Rect(1090, 11, 136, 36), close, true);
+            var back = Button(header, deskMonitor ? "⟦securityDashboard.dispatch⟧" : "⟦securityDashboard.close⟧", new Rect(1090, 11, 136, 36), close);
             Caption(back, deskMap ? "⟦map.console⟧" : "⟦securityDashboard.back_esc⟧");
             if (deskMap) layer.name = "Left tactical display";
 
@@ -577,8 +577,8 @@ namespace TheLastWatch.Networking.Bootstrap
                 var motion = row.Label == "●"; // pooled buttons: reset size, plate and order for every other row
                 marker.image.enabled = !motion; // motion: a bare red dot, no dark plate
                 marker.transform.SetSiblingIndex(i); // pooled buttons: restore data order every refresh
-                text.resizeTextMaxSize = sector ? 18 : 14;
-                text.resizeTextMinSize = 12;
+                text.resizeTextMaxSize = sector ? TypeScale.BodyLarge : TypeScale.Body;
+                text.resizeTextMinSize = TypeScale.Caption;
                 text.resizeTextForBestFit = !motion; // best fit at 21 in a 17 px box draws nothing
                 text.fontSize = motion ? 21 : text.fontSize;
                 text.horizontalOverflow = motion ? HorizontalWrapMode.Overflow : HorizontalWrapMode.Wrap;

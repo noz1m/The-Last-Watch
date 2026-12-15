@@ -35,7 +35,7 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                     Assert.IsTrue(b && b.interactable,name);
                     b.onClick.Invoke();
                 }
-                Click("СЮЖЕТ  ·  ВЫСОКАЯ ВОДА");
+                Click("Сюжет · Высокая вода");
                 yield return null;
                 yield return null;
                 Click("Принять");

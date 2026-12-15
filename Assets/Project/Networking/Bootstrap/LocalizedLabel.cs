@@ -14,10 +14,11 @@ namespace TheLastWatch.Networking.Bootstrap
             if (!label)
             {
                 label = target;
+                OperationsUi.ApplyDefaultFont(label);
                 if (!label.resizeTextForBestFit)
                 {
                     label.resizeTextMaxSize = label.fontSize;
-                    label.resizeTextMinSize = Mathf.Min(11, label.fontSize);
+                    label.resizeTextMinSize = Mathf.Min(TypeScale.Caption, label.fontSize);
                     label.resizeTextForBestFit = true;
                 }
             }

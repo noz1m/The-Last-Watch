@@ -40,7 +40,11 @@ namespace TheLastWatch.Networking.Bootstrap
         {
             foreach (var root in scene.GetRootGameObjects())
                 foreach (var label in root.GetComponentsInChildren<Text>(true))
+                {
+                    // Scene-authored labels predate the design system: move all of them onto its fonts.
+                    OperationsUi.ApplyDefaultFont(label);
                     if (label.text.StartsWith("⟦", StringComparison.Ordinal)) label.SetLocalized(label.text);
+                }
         }
 
         public static void SetLanguage(string code)

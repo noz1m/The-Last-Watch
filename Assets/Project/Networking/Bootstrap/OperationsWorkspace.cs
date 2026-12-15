@@ -65,8 +65,9 @@ namespace TheLastWatch.Networking.Bootstrap
             Strip(sheet, 36, 31, 5, 55, Accent);
             station = Label(sheet, "", new Rect(58,24,950,25), 14, Accent);
             heading = Label(sheet, "", new Rect(56,48,960,46), 34, Ink);
-            heading.fontStyle = FontStyle.Bold;
-            var back = Button(sheet, "⟦operationsWorkspace.back_esc⟧", new Rect(1044,32,200,54), () => BackFromWorkspace(), true);
+            SetRole(heading, FontRole.SemiBold);
+            // Back is a secondary action: one primary button per screen, and it is never navigation.
+            var back = Button(sheet, "⟦operationsWorkspace.back_esc⟧", new Rect(1084,39,160,Spacing.ControlHeight), () => BackFromWorkspace());
             Strip(sheet, 36, 659, 1208, 1, Muted);
             hint = Label(sheet, "", new Rect(36,669,1190,34), 17, Muted);
             Hover(back, hint, "⟦operationsWorkspace.return_to_previous_screen⟧");
@@ -154,6 +155,16 @@ namespace TheLastWatch.Networking.Bootstrap
             station.SetLocalized(shiftStatus.SourceText());
             summary.gameObject.SetActive(dispatchOpen || brigades.gameObject.activeSelf);
             if (!summary.gameObject.activeSelf) return;
+            // «Бригады» lists the queue as rows to pick from; the other pages keep the text summary.
+            var picking = brigades.gameObject.activeSelf && !dispatchOpen;
+            queue.gameObject.SetActive(picking);
+            summaryBody.gameObject.SetActive(!picking);
+            if (picking)
+            {
+                summaryTitle.SetLocalized("⟦operationsWorkspace.awaiting_dispatch⟧");
+                RefreshQueue();
+                return;
+            }
             if (dispatchOpen && drawer.SelectedPage==1)
             {
                 var tower = stations.ActiveTower;
@@ -217,7 +228,7 @@ namespace TheLastWatch.Networking.Bootstrap
             Strip(hero,28,34,10,10,Accent);
             kicker = Fit(hero,"",new Rect(50,22,350,36),16,Accent);
             value = Fit(hero,"",new Rect(26,84,375,109),70,Ink);
-            value.fontStyle = FontStyle.Bold;
+            SetRole(value, FontRole.SemiBold);
             description = Fit(hero,"",new Rect(29,211,366,143),21,Ink);
             description.alignment = TextAnchor.UpperLeft;
             description.lineSpacing = 1.2f;
@@ -417,7 +428,7 @@ namespace TheLastWatch.Networking.Bootstrap
                 Place(tabs[i],18+i*196,17,186,49);
                 var tab = panel.Find(tabs[i]).GetComponent<Button>();
                 if (i>1) Caption(tab,titles[i]);
-                tab.GetComponentInChildren<Text>().fontSize = 17;
+                tab.GetComponentInChildren<Text>().fontSize = TypeScale.BodyLarge;
                 Hover(tab,hint,new[] {"⟦operationsWorkspace.call_deadlines_and_status⟧","⟦operationsWorkspace.help_between_towers⟧","⟦operationsWorkspace.choose_a_specific_team⟧","⟦operationsWorkspace.change_viewing_direction⟧"}[i]);
             }
             Place("Session-Label",22,82,270,30);

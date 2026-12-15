@@ -25,10 +25,22 @@ namespace TheLastWatch.Networking.Bootstrap
         private bool restarting;
         private ReserveCoopSession coop;
 
+        private T InOwnScene<T>() where T : Component
+        {
+            foreach (var top in gameObject.scene.GetRootGameObjects())
+            {
+                var found = top.GetComponentInChildren<T>(true);
+                if (found) return found;
+            }
+            return null;
+        }
+
         private void Awake()
         {
-            cameraController = FindAnyObjectByType<ObservationCameraController>();
-            var root = FindAnyObjectByType<GameCompositionRoot>();
+            // Bind to this scene's services: during a reload (or with a scene an earlier test left behind)
+            // two copies are loaded, and a global search could start the other copy's shift.
+            cameraController = InOwnScene<ObservationCameraController>();
+            var root = InOwnScene<GameCompositionRoot>();
             coop = root == null ? null : root.GetComponent<ReserveCoopSession>();
             sessionService = root == null ? null : root.SessionService;
             BindButtons();

@@ -34,11 +34,11 @@ namespace TheLastWatch.Networking.Bootstrap
         // ── Inspector ─────────────────────────────────────────────────────────────
 
         [Header("LOD Bias")]
-        [SerializeField, Range(1f, 4f)]
-        private float gazeLodBias = 2.8f;      // stationary / slow gaze: maximum detail
+        [SerializeField, Range(0.8f, 2.5f)]
+        private float gazeLodBias = 1.35f;     // stationary / slow gaze: crisp without bloating draw calls
 
-        [SerializeField, Range(0.5f, 2f)]
-        private float motionLodBias = 1.1f;    // fast rotation: save GPU
+        [SerializeField, Range(0.5f, 1.5f)]
+        private float motionLodBias = 0.9f;    // fast rotation: save GPU
 
         [SerializeField, Range(1f, 30f)]
         private float motionThreshold = 8f;    // deg/s above which we start reducing bias
@@ -50,11 +50,11 @@ namespace TheLastWatch.Networking.Bootstrap
         [SerializeField]
         private bool dynamicShadowDistance = true;
 
-        [SerializeField, Range(20f, 200f)]
-        private float maxShadowDistance = 110f; // horizon view
+        [SerializeField, Range(20f, 120f)]
+        private float maxShadowDistance = 72f; // matches URP shadowDistance
 
-        [SerializeField, Range(10f, 80f)]
-        private float minShadowDistance = 25f;  // sky view — wasted
+        [SerializeField, Range(10f, 60f)]
+        private float minShadowDistance = 24f; // sky view — wasted
 
         [Header("Focus Raycast")]
         [SerializeField]
@@ -89,7 +89,12 @@ namespace TheLastWatch.Networking.Bootstrap
 
         private Camera     _cam;
         private float      _currentBias;
+        private float      _appliedBias = -1f;
+        private float      _appliedShadowDistance = -1f;
+        private float      _nextRaycastAt;
         private Vector3    _lastForward;
+        private Vector3    _lastRayOrigin;
+        private Vector3    _lastRayForward;
         private float      _angularVelocitySmooth;
         private Vector3    _currentFocusPoint;
 
@@ -127,11 +132,15 @@ namespace TheLastWatch.Networking.Bootstrap
             var t      = Mathf.Clamp01(_angularVelocitySmooth / motionThreshold);
             var target = Mathf.Lerp(gazeLodBias, motionLodBias, t * t);  // quadratic: more aggressive reduction
             _currentBias = Mathf.Lerp(_currentBias, target, adaptSpeed * dt);
-            ApplyBias(_currentBias);
+            if (Mathf.Abs(_currentBias - _appliedBias) > 0.02f)
+                ApplyBias(_currentBias);
 
-            // ── Gaze Raycast ─────────────────────────────────────────────────────
-            if (gazeRaycast)
+            // ── Gaze Raycast (throttled, skip if camera barely moved) ────────────
+            if (gazeRaycast && Time.unscaledTime >= _nextRaycastAt)
+            {
+                _nextRaycastAt = Time.unscaledTime + 0.1f;
                 UpdateFocusPoint(forward, t);
+            }
 
             // ── Dynamic Shadow Distance ──────────────────────────────────────────
             if (dynamicShadowDistance)
@@ -152,20 +161,24 @@ namespace TheLastWatch.Networking.Bootstrap
 
         private void ApplyBias(float bias)
         {
+            _appliedBias = bias;
             QualitySettings.lodBias = bias;
             Shader.SetGlobalFloat(IdGazeBias, bias);
         }
 
         private void UpdateFocusPoint(Vector3 forward, float motionT)
         {
-            if (Physics.Raycast(_cam.transform.position, forward, out var hit, gazeMaxDistance))
-            {
-                // Smooth focus point: snaps fast when stationary, lags during motion
-                // so periphery blur does not expose a stale sharp focus patch.
-                var snapSpeed = Mathf.Lerp(12f, 2f, motionT);
-                _currentFocusPoint = Vector3.Lerp(_currentFocusPoint, hit.point, snapSpeed * Time.deltaTime);
+            var origin = _cam.transform.position;
+            if ((origin - _lastRayOrigin).sqrMagnitude < 0.01f && Vector3.Dot(forward, _lastRayForward) > 0.9995f)
+                return;
+            _lastRayOrigin = origin;
+            _lastRayForward = forward;
 
-                // Radius grows with distance so it always covers a useful screen area.
+            if (Physics.Raycast(origin, forward, out var hit, gazeMaxDistance, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+            {
+                var snapSpeed = Mathf.Lerp(12f, 2f, motionT);
+                _currentFocusPoint = Vector3.Lerp(_currentFocusPoint, hit.point, Mathf.Clamp01(snapSpeed * 0.1f));
+
                 var distNorm = Mathf.Clamp01(hit.distance / gazeMaxDistance);
                 var radius   = Mathf.Lerp(focusRadiusNear, focusRadiusFar, distNorm);
 
@@ -174,9 +187,8 @@ namespace TheLastWatch.Networking.Bootstrap
             }
             else
             {
-                // No terrain hit (looking at sky): push focus point far away.
-                var skyPoint = _cam.transform.position + forward * gazeMaxDistance;
-                _currentFocusPoint = Vector3.Lerp(_currentFocusPoint, skyPoint, 3f * Time.deltaTime);
+                var skyPoint = origin + forward * gazeMaxDistance;
+                _currentFocusPoint = Vector3.Lerp(_currentFocusPoint, skyPoint, 0.3f);
                 Shader.SetGlobalVector(IdFocusPoint,  _currentFocusPoint);
                 Shader.SetGlobalFloat(IdFocusRadius, focusRadiusFar);
             }
@@ -184,15 +196,19 @@ namespace TheLastWatch.Networking.Bootstrap
 
         private void UpdateShadowDistance(Vector3 forward, float motionT, float dt)
         {
-            // Looking upward → sky in view → shadow maps wasted on empty space → shrink.
-            var upwardness  = Mathf.Clamp01(forward.y);                        // 0=horizon, 1=straight up
-            var distFactor  = Mathf.Lerp(1f, 0.22f, upwardness);              // sky view: 22 % of max
-            var motionFactor = Mathf.Lerp(1f, 0.65f, motionT);               // fast rotation: 65 % of max
-            var distTarget   = maxShadowDistance * distFactor * motionFactor;
-            distTarget       = Mathf.Max(distTarget, minShadowDistance);
+            var upwardness   = Mathf.Clamp01(forward.y);
+            var distFactor   = Mathf.Lerp(1f, 0.22f, upwardness);
+            var motionFactor = Mathf.Lerp(1f, 0.65f, motionT);
+            var distTarget   = Mathf.Max(maxShadowDistance * distFactor * motionFactor, minShadowDistance);
 
-            QualitySettings.shadowDistance = Mathf.Lerp(
-                QualitySettings.shadowDistance, distTarget, adaptSpeed * dt);
+            var next = Mathf.Lerp(
+                _appliedShadowDistance > 0f ? _appliedShadowDistance : QualitySettings.shadowDistance,
+                distTarget, adaptSpeed * dt);
+            if (Mathf.Abs(next - _appliedShadowDistance) > 0.5f)
+            {
+                _appliedShadowDistance = next;
+                QualitySettings.shadowDistance = next;
+            }
         }
 
         private void ConfigureMipStreaming()

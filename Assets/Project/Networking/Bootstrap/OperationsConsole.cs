@@ -40,13 +40,12 @@ namespace TheLastWatch.Networking.Bootstrap
         private Button finishShiftButton;
         private double shiftStartedAt = -1;
         private const double RejectionShownSeconds = 10;
-        private Text lobbyStatus, pauseStatus, clock, shiftStatus, teamNames, teamCounts, detailText, settingsTitle, inviteStatus;
+        private Text lobbyStatus, pauseStatus, shiftStatus, teamNames, teamCounts, detailText, settingsTitle, inviteStatus;
         private InputField address, code;
-        private Button dayButton, rainButton, readyButton, nextTower, play, north, south;
+        private Button readyButton, nextTower, play, north, south;
         private RectTransform observerTools, coordinatorTools, gatePanel;
-        private Text cameraPowerHeading, gridStatus, logisticsTeams, logisticsContacts, logisticsTasks, brigadeIncident;
+        private Text cameraPowerHeading, gridStatus, logisticsTeams, logisticsContacts, logisticsTasks;
         private RectTransform logistics, brigades, cameraControls;
-        private readonly List<(PatrolUnitType Role, Text Status, Button Send)> brigadeCards = new();
         private readonly BrigadePortraits portraits = new();
         private readonly List<(string Id, Vector2 Position, Button Marker)> overviewMarkers = new();
         // Story 004: tower A's selected map sector, the incident type it would report, and the last result line.
@@ -54,7 +53,6 @@ namespace TheLastWatch.Networking.Bootstrap
         private double brigadeNoticeUntil;
         private IncidentType reportType = IncidentType.Fire;
         private Button requestHelpButton, reportSignalButton, cameraButton, reportTypeButton, publishButton;
-        private Text overviewSummary;
         private IEnumerable<Incident> Visible => root.Incidents.VisibleTo(stations.ActiveTower);
         private SecurityMapGraphic overviewView;
         private RawImage overviewChart;
@@ -67,19 +65,17 @@ namespace TheLastWatch.Networking.Bootstrap
         private Transform cameraWall;
         private RectTransform consoleSurface;
         private RectTransform lobbySurface;
-        private RectTransform deskPrompt, cameraSurface, walkingActions;
-        private Button flashlightAction;
+        private RectTransform deskPrompt, cameraSurface;
         private bool deskWasSeated, choosingMonitor, securityOpen;
-        private GraphicRaycaster cameraRaycaster;
+        private GraphicRaycaster cameraRaycaster, consoleRaycaster;
+        private CanvasGroup pauseCanvasGroup;
         private bool secondaryScreen;
         private float framedAspect;
         private bool dispatchOpen;
         private GraphicRaycaster deskSecurityRaycaster;
         private RectTransform sessionSettings;
-        private Button[] renderScaleButtons;
         private UniversalRenderPipelineAsset renderPipeline;
         private Volume cinematicFocus;
-        private Button cinematicFocusButton;
         private bool cinematicFocusEnabled;
         private const string RenderScalePreference = "ReserveRenderScale";
         private const string CinematicFocusPreference = "ReserveCinematicFocus";
@@ -97,9 +93,7 @@ namespace TheLastWatch.Networking.Bootstrap
         private bool closingMenu, pausedSimulation, previousCursorVisible, previousAudioPause;
         private CursorLockMode previousCursorLock;
         private RectTransform devicePrompt;
-        private Text deviceKey, deviceAction, deviceStatus;
-        private TowerInteractionZone promptedZone;
-        private bool showDeviceStatus;
+        private Text deviceKey, deviceAction;
         private float previousTimeScale = 1, refreshAt;
         private int section;
         private bool InMenu => lobby.gameObject.activeSelf || pause.gameObject.activeSelf ||
@@ -141,18 +135,10 @@ namespace TheLastWatch.Networking.Bootstrap
             var parent = (RectTransform)canvas.transform;
             lobbySurface = parent;
             consoleSurface = MakeMonitorCanvas("Desk operations screen", -.53f);
+            consoleRaycaster = consoleSurface.GetComponent<GraphicRaycaster>();
             hud = Layer(consoleSurface, "Desk operations");
             Dim(hud, new Color32(13, 21, 21, 255));
-            deskPrompt = Panel(parent, "Desk interaction prompt", new Vector2(.5f, 1),
-                new Vector2(0, -14), new Vector2(44, 44));
-            Label(deskPrompt, "E", new Rect(0, 0, 44, 44), 29, Ink, TextAnchor.MiddleCenter);
-            deskPrompt.gameObject.SetActive(false);
-            walkingActions = Panel(parent, "Walking actions", LowerCenter, new Vector2(0, 22), new Vector2(296, 50));
-            Button(walkingActions, "⟦operationsConsole.v_view⟧", new Rect(6, 6, 139, 38), player.TogglePerspective);
-            flashlightAction = Button(walkingActions, "⟦operationsConsole.u_light⟧", new Rect(151, 6, 139, 38), player.ToggleFlashlight);
-            walkingActions.gameObject.SetActive(false);
-            player.WalkingActions = walkingActions;
-            BuildDevicePrompt(parent);
+            BuildWalkingHud(parent);
             BuildWorkspace(parent);
             BuildHud(hud);
             fullMap = new SecurityDashboard(workspace, root, tracking, infrastructure, terrain, reserveChart, Annotations,
@@ -161,10 +147,12 @@ namespace TheLastWatch.Networking.Bootstrap
             BuildLobby(lobby);
             pause = Layer(parent, "⟦operationsConsole.pause_menu⟧");
             BuildPause(pause);
-            pause.gameObject.AddComponent<CanvasGroup>();
-            options = Panel(parent, "⟦operationsConsole.settings_and_guide⟧", new Vector2(.5f,.5f), Vector2.zero, new Vector2(550, 360));
-            options.GetComponent<Image>().raycastTarget = true;
-            BuildOptions(options);
+            pauseCanvasGroup = pause.gameObject.AddComponent<CanvasGroup>();
+            // Modal: a dimmed full-screen layer that blocks the screen behind it, with the window centered.
+            options = Layer(parent, "⟦operationsConsole.settings_and_guide⟧");
+            Dim(options, new Color32(5, 10, 12, 170)); // the dimmer also swallows clicks behind the window
+            BuildOptions(Card(options, "Settings window", new Vector2(.5f, .5f), Vector2.zero,
+                new Vector2(SettingsWidth, SettingsHeight), Surface, BorderFocus, Spacing.RadiusMenu));
             invite = Panel(parent, "⟦operationsConsole.connect_partner⟧", new Vector2(.5f,.5f), Vector2.zero, new Vector2(544, 355));
             invite.GetComponent<Image>().raycastTarget = true;
             BuildInvite(invite);
@@ -203,7 +191,6 @@ namespace TheLastWatch.Networking.Bootstrap
             surveillance.AttachToMonitor(cameraControls, terrain);
             cameraControls.gameObject.SetActive(false);
             cameraWall = stations.GetTower(TowerId.North).Find("Watch-Terminal/Desk feeds");
-            player.TryLeaveMonitor = TryLeaveCameraMonitor;
             BuildLogistics();
             leftMap = new SecurityDashboard(consoleSurface, root, tracking, infrastructure, terrain, reserveChart, Annotations,
                 () => leftMap.SetOpen(false), fullScreen: true, deskMap: true);
@@ -217,7 +204,7 @@ namespace TheLastWatch.Networking.Bootstrap
             }
             radio.UsesOperationsHud = true;
             startShift.onClick.AddListener(LeaveLobby);
-            player.DeskEntered += ShowMonitorChooser;
+            player.DeskEntered += EnterDesk;
             player.IsInterfaceOpen = lobby.gameObject.activeSelf;
             Refresh();
             if (!Application.isEditor)
@@ -267,7 +254,7 @@ namespace TheLastWatch.Networking.Bootstrap
             cameraSurface.SetParent(terminal, false);
             // The live grid shares the right screen’s local position on both desks.
             if (cameraWall) cameraWall.SetParent(terminal, false);
-            if (!player.IsWalking && lobby && !lobby.gameObject.activeSelf) ShowMonitorChooser();
+            if (!player.IsWalking && lobby && !lobby.gameObject.activeSelf) EnterDesk();
         }
 
         private void FocusMonitor(bool secondary, bool openMap = false)
@@ -282,14 +269,19 @@ namespace TheLastWatch.Networking.Bootstrap
             player.FocusDesk(secondary);
         }
 
-        private bool TryLeaveCameraMonitor()
+        /// <summary>Sitting down goes straight to the work screen of the first monitor: no intermediate choice.</summary>
+        private void EnterDesk()
         {
-            if (!InMenu && BackFromWorkspace()) return true;
-            if (InMenu || choosingMonitor || (!secondaryScreen && !leftMap.IsOpen && !logistics.gameObject.activeSelf)) return false;
-            ShowMonitorChooser();
-            return true;
+            if (InMenu) return;
+            deskWasSeated = true;
+            FocusMonitor(false);
         }
 
+        /// <summary>Q at the desk: the other monitor, at its home screen.</summary>
+        private void SwitchMonitor() => FocusMonitor(!secondaryScreen);
+
+        /// <summary>Frames both monitors at once. Not reachable in play since UI task 5: kept for the
+        /// workstation benchmark and preview captures, which measure the cost of both screens together.</summary>
         private void ShowMonitorChooser()
         {
             if (InMenu) return;
@@ -400,7 +392,6 @@ namespace TheLastWatch.Networking.Bootstrap
             player.TryUseDesk();
             stations.TrySwitch(TowerId.South);
             yield return new WaitForSecondsRealtime(.55f);
-            ShowMonitorChooser();
             yield return new WaitForSecondsRealtime(.4f);
             FocusMonitor(false);
             priorityIncidentId = signal.Id;
@@ -416,7 +407,6 @@ namespace TheLastWatch.Networking.Bootstrap
             player.TryUseDesk();
             stations.TrySwitch(TowerId.North);
             yield return new WaitForSecondsRealtime(.55f);
-            ShowMonitorChooser();
             yield return new WaitForSecondsRealtime(.4f);
             FocusMonitor(false);
             selectedSectorId = signal.SectorId;
@@ -448,13 +438,24 @@ namespace TheLastWatch.Networking.Bootstrap
             ShowOptions(0);
             yield return new WaitForSecondsRealtime(.35f);
             ScreenCapture.CaptureScreenshot(prefix + "-language.png");
+            string[] tabShots = { "graphics", "sound", "controls" };
+            for (var tab = 1; tab <= tabShots.Length; tab++)
+            {
+                ShowSettingsTab(tab);
+                yield return new WaitForSecondsRealtime(.3f);
+                ScreenCapture.CaptureScreenshot($"{prefix}-settings-{tabShots[tab - 1]}.png");
+                yield return null; // the capture happens at the end of this frame: switch tabs after it
+            }
+            ShowOptions(2);
+            yield return new WaitForSecondsRealtime(.3f);
+            ScreenCapture.CaptureScreenshot(prefix + "-journal.png");
             yield return new WaitForSecondsRealtime(.3f);
             options.gameObject.SetActive(false);
             yield return new WaitForSecondsRealtime(.6f);
             Play();
             player.TryUseDesk();
             yield return new WaitForSecondsRealtime(.6f);
-            ScreenCapture.CaptureScreenshot(prefix + "-choose.png");
+            ScreenCapture.CaptureScreenshot(prefix + "-seated.png");
             yield return new WaitForSecondsRealtime(.25f);
             FocusMonitor(false, openMap: true);
             yield return new WaitForSecondsRealtime(.4f);
@@ -481,7 +482,7 @@ namespace TheLastWatch.Networking.Bootstrap
             yield return null;
             yield return PreviewTools(prefix, true);
             yield return CaptureSignalScenario(prefix);
-            // Criterion 6: zoom, pan and the selected call must survive Brigades -> «К карте».
+            // Criterion 6: zoom, pan and the selected call must survive Brigades -> «Назад».
             // CaptureScreenshot grabs the end of the current frame, so each change waits a frame before it.
             overviewView.SetZoom(2f);
             overviewView.PanBy(new Vector2(-90, 40));
@@ -496,7 +497,7 @@ namespace TheLastWatch.Networking.Bootstrap
             ScreenCapture.CaptureScreenshot(prefix + "-observer-brigades.png");
             yield return new WaitForEndOfFrame();
             yield return null;
-            brigades.Find(LocalizationManager.HierarchyName("⟦operationsConsole.to_map⟧")).GetComponent<Button>().onClick.Invoke();
+            BackFromWorkspace();
             Refresh();
             yield return new WaitForSecondsRealtime(.3f);
             ScreenCapture.CaptureScreenshot(prefix + "-observer-map-return.png");
@@ -514,6 +515,10 @@ namespace TheLastWatch.Networking.Bootstrap
             ToggleSpotlight(TowerSpotlights.ToggleAll);
             SelectDetail(null);
             FocusMonitor(true);
+            // Monitor A2 opens on the wall of all channels; one pass of thumbnails takes about 1.7 s.
+            yield return new WaitForSecondsRealtime(2.2f);
+            ScreenCapture.CaptureScreenshot(prefix + "-cctv-wall.png");
+            yield return null;
             surveillance.OpenTowerScreen();
             yield return new WaitForSecondsRealtime(.7f);
             for (var frame = 0; frame < 60 && !surveillance.PanoramaReady && surveillance.CamerasPowered; frame++)
@@ -539,6 +544,10 @@ namespace TheLastWatch.Networking.Bootstrap
             yield return new WaitForSecondsRealtime(.4f);
             ScreenCapture.CaptureScreenshot(prefix + "-walking.png");
             yield return new WaitForSecondsRealtime(.4f);
+            radio.SendCall(1);
+            yield return new WaitForSecondsRealtime(.4f);
+            ScreenCapture.CaptureScreenshot(prefix + "-walking-radio.png");
+            yield return new WaitForSecondsRealtime(.4f);
             var room = stations.ActiveTowerTransform;
             var view = observation.TargetCamera.transform;
             player.enabled = false;
@@ -551,11 +560,7 @@ namespace TheLastWatch.Networking.Bootstrap
             player.TryUseDesk();
             stations.TrySwitch(TowerId.South);
             yield return new WaitForSecondsRealtime(.55f);
-            ShowMonitorChooser();
             yield return new WaitForSecondsRealtime(.4f);
-            ScreenCapture.CaptureScreenshot(prefix + "-south-choose.png");
-            yield return new WaitForEndOfFrame();
-            yield return null;
             FocusMonitor(true);
             yield return new WaitForSecondsRealtime(.4f);
             ScreenCapture.CaptureScreenshot(prefix + "-coordinator-right.png");
@@ -628,58 +633,113 @@ namespace TheLastWatch.Networking.Bootstrap
             image.color = color;
         }
 
-        private Button inviteFriend;
 
+        private const float LobbyColumnWidth = 384f;
+
+        /// <summary>
+        /// Main menu: the shift is one decision (which post) and one action (start), so both sit on the
+        /// first screen; everything else is a quiet secondary list below.
+        /// </summary>
         private void BuildLobby(RectTransform layer)
         {
             ReserveBackdrop.Add(layer);
-            var left = Rect(layer, "⟦operationsConsole.navigation⟧", Vector2.up, new Vector2(45, -234), new Vector2(365, 308));
-            var shade = left.gameObject.AddComponent<Image>();
-            shade.color = new Color32(3, 9, 10, 105);
-            shade.raycastTarget = false;
 
+            // Readable wash behind the left column; clear over the logo and before the tower.
+            var wash = new GameObject("Menu wash", typeof(RectTransform), typeof(Image));
+            var washRect = (RectTransform)wash.transform;
+            washRect.SetParent(layer, false);
+            washRect.anchorMin = Vector2.zero;
+            washRect.anchorMax = Vector2.up;
+            washRect.pivot = new Vector2(0, .5f);
+            washRect.sizeDelta = new Vector2(640, 0);
+            var washImage = wash.GetComponent<Image>();
+            washImage.sprite = MenuWashSprite();
+            washImage.color = new Color(CanvasBg.r, CanvasBg.g, CanvasBg.b, .86f);
+            washImage.raycastTarget = false;
+
+            var column = Rect(layer, "Main menu", Vector2.up, new Vector2(56, -228), new Vector2(LobbyColumnWidth, 460));
+            Label(column, "⟦lobby.your_post⟧", new Rect(0, 0, LobbyColumnWidth, 16), TypeScale.Caption, Accent,
+                TextAnchor.MiddleLeft, FontRole.SemiBold);
+            north = RoleCard(column, "⟦lobby.tower_a⟧", "⟦lobby.tower_a_duties⟧", 24, TowerId.North, out northMark);
+            south = RoleCard(column, "⟦lobby.tower_b⟧", "⟦lobby.tower_b_duties⟧", 90, TowerId.South, out southMark);
+
+            play = Button(column, "⟦lobby.start_shift⟧", new Rect(0, 164, LobbyColumnWidth, 48), Play, ButtonVariant.Primary);
+            var playText = play.GetComponentInChildren<Text>();
+            playText.fontSize = playText.resizeTextMaxSize = TypeScale.Title;
+            lobbyStatus = Label(column, "", new Rect(0, 218, 256, 32), TypeScale.Body, Muted);
+            readyButton = Button(column, "⟦operationsConsole.ready⟧", new Rect(264, 218, 120, 32),
+                () => coop.LocalReady = !coop.LocalReady);
+
+            Divider(column, Vector2.up, new Vector2(0, -262), LobbyColumnWidth);
             Button Entry(int row, string caption, Action action)
             {
-                var item = Button(left, caption, new Rect(16, 5 + row * 50, 332, 48), action);
+                var item = Button(column, caption, new Rect(0, 274 + row * 37, LobbyColumnWidth, 35), action, ButtonVariant.Ghost);
                 var text = item.GetComponentInChildren<Text>();
                 text.alignment = TextAnchor.MiddleLeft;
-                text.fontStyle = FontStyle.Bold;
-                text.resizeTextMaxSize = text.fontSize = row == 0 ? 26 : 21;
-                text.color = new Color32(247, 241, 224, 255);
-                var shadow = text.gameObject.AddComponent<Shadow>();
-                shadow.effectColor = new Color(0, 0, 0, .95f);
-                shadow.effectDistance = new Vector2(1, -2);
-                var line = Rect(item.transform, "Focus", Vector2.zero, new Vector2(7, 0), new Vector2(218, 2))
-                    .gameObject.AddComponent<Image>();
-                line.raycastTarget = false;
-                item.image.color = Color.clear;
-                item.targetGraphic = line;
-                var colors = item.colors;
-                colors.normalColor = row == 0 ? new Color32(230, 193, 127, 216) : Color.clear;
-                colors.highlightedColor = colors.selectedColor = Color.white;
-                colors.pressedColor = Accent;
-                colors.disabledColor = Color.clear;
-                item.colors = colors;
+                text.rectTransform.anchoredPosition = new Vector2(12, text.rectTransform.anchoredPosition.y);
                 return item;
             }
 
-            play = Entry(0, "⟦operationsConsole.quick_play⟧", Play);
-            campaignButton = Entry(1, "⟦operationsConsole.story_high_water⟧", () => OpenFlood(true));
-            Entry(2, "⟦operationsConsole.co_op⟧", ShowInvite);
-            Entry(3, "⟦operationsConsole.settings⟧", () => ShowOptions(0));
-            Entry(4, "⟦operationsConsole.guide⟧", () => ShowOptions(1));
-            Entry(5, "⟦operationsConsole.exit⟧", Application.Quit);
+            campaignButton = Entry(0, "⟦operationsConsole.story_high_water⟧", () => OpenFlood(true));
+            Entry(1, "⟦operationsConsole.co_op⟧", ShowInvite);
+            Entry(2, "⟦operationsConsole.settings⟧", () => ShowOptions(0));
+            Entry(3, "⟦operationsConsole.guide⟧", () => ShowOptions(1));
+            Entry(4, "⟦operationsConsole.exit⟧", Application.Quit);
 
-            var dock = Rect(layer, "⟦operationsConsole.lobby⟧", new Vector2(.5f, 0), new Vector2(0, 15), new Vector2(1030, 67));
-            dock.gameObject.AddComponent<Image>().color = new Color32(6, 13, 15, 222);
-            clock = Label(dock, "", new Rect(18, 7, 105, 53), 16, Ink);
-            lobbyStatus = Label(dock, "", new Rect(134, 6, 244, 55), 14, Accent);
-            north = Button(dock, "⟦operationsConsole.tower_a_observer⟧", new Rect(388, 13, 230, 41), () => stations.TrySwitch(TowerId.North));
-            south = Button(dock, "⟦operationsConsole.tower_b_coordinator⟧", new Rect(626, 13, 246, 41), () => stations.TrySwitch(TowerId.South));
-            readyButton = Button(dock, "⟦operationsConsole.ready⟧", new Rect(880, 13, 136, 41),
-                () => coop.LocalReady = !coop.LocalReady, true);
-            inviteFriend = Button(dock, "⟦operationsConsole.add_friend⟧", new Rect(880, 13, 136, 41), ShowInvite);
-            readyButton.transform.SetAsLastSibling();
+            screenFade = new GameObject("Screen fade", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+            screenFade.transform.SetParent(layer.parent, false);
+            Fill(screenFade.rectTransform);
+            screenFade.color = Color.black;
+            screenFade.raycastTarget = false;
+            screenFade.gameObject.SetActive(false);
+        }
+
+        private Image northMark, southMark, screenFade;
+
+        /// <summary>A selectable post: title, one line of duties, and a selection dot.</summary>
+        private Button RoleCard(Transform column, string title, string duties, float y, TowerId tower, out Image mark)
+        {
+            var card = Button(column, title, new Rect(0, y, LobbyColumnWidth, 58), () =>
+            {
+                if (stations.ActiveTower != tower) stations.TrySwitch(tower);
+            });
+            var heading = card.GetComponentInChildren<Text>();
+            heading.alignment = TextAnchor.MiddleLeft;
+            heading.rectTransform.anchoredPosition = new Vector2(44, -8);
+            heading.rectTransform.sizeDelta = new Vector2(LobbyColumnWidth - 60, 22);
+            heading.resizeTextMaxSize = heading.fontSize = TypeScale.BodyLarge;
+            SetRole(heading, FontRole.SemiBold);
+            Label(card.transform, duties, new Rect(44, 31, LobbyColumnWidth - 60, 18), TypeScale.Body, Muted);
+            mark = StatusDot(card.transform, "Selection", Vector2.up, new Vector2(16, -23), 12, DisabledInk);
+            return card;
+        }
+
+        /// <summary>Shows which post is taken: accent border and dot, raised fill; dimmed while co-op locks the choice.</summary>
+        private static void SetRoleCard(Button card, Image mark, bool selected, bool editable)
+        {
+            card.interactable = editable;
+            var colors = card.colors;
+            colors.normalColor = selected ? ButtonSelected : ButtonFill;
+            colors.highlightedColor = colors.selectedColor = selected ? ButtonSelected : ButtonHover;
+            colors.disabledColor = selected ? ButtonSelected : ButtonDisabled;
+            card.colors = colors;
+            var border = card.transform.Find("Border")?.GetComponent<Image>();
+            if (border) border.color = selected ? Accent : BorderSubtle;
+            mark.color = selected ? Accent : DisabledInk;
+        }
+
+        /// <summary>Fades the world in from black after the menu closes.</summary>
+        private IEnumerator FadeInWorld(float seconds = .45f)
+        {
+            screenFade.gameObject.SetActive(true);
+            screenFade.transform.SetAsLastSibling();
+            for (var t = 0f; t < seconds; t += Time.unscaledDeltaTime)
+            {
+                var k = t / seconds;
+                screenFade.color = new Color(0, 0, 0, 1f - k * k * (3f - 2f * k));
+                yield return null;
+            }
+            screenFade.gameObject.SetActive(false);
         }
 
         private void BuildHud(RectTransform layer)
@@ -720,15 +780,8 @@ namespace TheLastWatch.Networking.Bootstrap
             westGate = Button(gatePanel, "⟦operationsConsole.west_gate⟧", new Rect(14, 74, 220, 36), () => infrastructure.RequestToggle(1));
 
             BuildAvailability(status);
-            var quick = Panel(layer, "⟦operationsConsole.session_controls⟧", LowerCenter, new Vector2(0, 18), new Vector2(1244, 90));
-            Label(quick, "⟦operationsConsole.session_controls_360⟧", new Rect(14, 7, 300, 24), 14, Muted);
-            dayButton = Button(quick, "⟦operationsConsole.day_night⟧", new Rect(14, 37, 192, 40), () => lighting.SetNight(!lighting.IsNight));
-            rainButton = Button(quick, "⟦operationsConsole.rain⟧", new Rect(218, 37, 192, 40), () => weather.SetRaining(!weather.IsRaining));
-            Button(quick, "⟦operationsConsole.monitor_selection⟧", new Rect(422, 37, 192, 40), ShowMonitorChooser);
-            nextTower = Button(quick, "⟦operationsConsole.other_tower⟧", new Rect(626, 37, 192, 40), () => stations.TrySwitch(
-                stations.ActiveTower == TowerId.North ? TowerId.South : TowerId.North));
-            Button(quick, "⟦operationsConsole.stand_up⟧", new Rect(830, 37, 192, 40), player.BeginWalking);
-            Button(quick, "⟦operationsConsole.menu⟧", new Rect(1034, 37, 192, 40), TogglePause);
+            // The keys replace the old session bar: standing up, switching monitors and the menu are one key each.
+            KeyHints(layer, "Monitor keys", new Vector2(0, 0), new Vector2(32, 47), DeskKeys, Muted);
 
             detail = Layer(sheet, "⟦operationsConsole.selected_tool⟧");
             BuildReadouts();
@@ -774,7 +827,8 @@ namespace TheLastWatch.Networking.Bootstrap
             Dim(logistics, new Color32(13, 21, 25, 255));
             var header = Panel(logistics, "⟦operationsConsole.coordination⟧", Vector2.up, new Vector2(18, -18), new Vector2(1244, 68));
             Label(header, "⟦operationsConsole.team_coordination⟧", new Rect(16, 8, 430, 49), 24, Ink);
-            Button(header, "⟦operationsConsole.monitor_selection⟧", new Rect(1024, 14, 204, 40), ShowMonitorChooser);
+            Button(header, "⟦operationsWorkspace.back_esc⟧", new Rect(1068, 14, 160, Spacing.ControlHeight),
+                () => logistics.gameObject.SetActive(false));
 
             var fleet = Panel(logistics, "GPS", Vector2.up, new Vector2(18, -102), new Vector2(738, 268));
             Label(fleet, "⟦operationsConsole.team_gps_current_sector_target⟧", new Rect(16, 12, 700, 26), 16, Accent);
@@ -850,21 +904,21 @@ namespace TheLastWatch.Networking.Bootstrap
         // so they survive the brigades view covering the map.
         private void BuildOverviewMap(RectTransform mapPanel)
         {
-            var viewport = Rect(mapPanel, "⟦operationsConsole.map_area⟧", Vector2.up, new Vector2(14, -62), new Vector2(726, 326));
+            var viewport = Rect(mapPanel, "⟦operationsConsole.map_area⟧", Vector2.up, new Vector2(14, -62), new Vector2(726, 290));
             viewport.gameObject.AddComponent<RectMask2D>();
             var center = new Vector2(.5f, .5f);
             overviewChart = Rect(viewport, "⟦operationsConsole.reserve_map⟧", center, Vector2.zero, viewport.sizeDelta)
                 .gameObject.AddComponent<RawImage>();
             overviewChart.texture = reserveChart;
-            overviewChart.uvRect = new Rect(0, .12f, 1, .76f);
+            // The same terrain scale as before the call list grew: 326 px showed 76% of the height, 290 px shows 67.6%.
+            overviewChart.uvRect = new Rect(0, .162f, 1, .676f);
             overviewChart.raycastTarget = false;
             overviewView = Rect(viewport, "⟦operationsConsole.map_zoom⟧", center, Vector2.zero, viewport.sizeDelta)
                 .gameObject.AddComponent<SecurityMapGraphic>();
             overviewView.BindChart(overviewChart);
             overviewView.ShowGrid = overviewView.ShowPerimeter = false;
             overviewView.ViewChanged = PositionOverviewMap;
-            var summary = Panel(mapPanel, "⟦operationsConsole.incident_summary⟧", Vector2.up, new Vector2(14, -396), new Vector2(726, 82));
-            overviewSummary = Label(summary, "", new Rect(8, 4, 710, 74), 13, Ink, TextAnchor.UpperLeft);
+            BuildOverviewCalls(mapPanel);
 
             var crop = overviewChart.uvRect;
             var origin = terrain.GetPosition();
@@ -905,6 +959,7 @@ namespace TheLastWatch.Networking.Bootstrap
                 });
                 var rect = (RectTransform)marker.transform;
                 rect.anchorMin = rect.anchorMax = rect.pivot = center;
+                StatusDot(marker.transform, "Incident", new Vector2(0, .5f), new Vector2(Spacing.S, 0), 8, Danger).enabled = false;
                 overviewMarkers.Add((id, position, marker));
             }
             PositionOverviewMap();
@@ -916,77 +971,6 @@ namespace TheLastWatch.Networking.Bootstrap
             overviewChart.rectTransform.anchoredPosition = overviewView.Pan;
             foreach (var (_, position, marker) in overviewMarkers)
                 ((RectTransform)marker.transform).anchoredPosition = overviewView.Project(position);
-        }
-
-        private void RefreshOverviewMarkers(bool observer)
-        {
-            var selectedSector = Visible.FirstOrDefault(call => call.Id == brigadeIncidentId && call.IsAwaitingDispatch)?.SectorId ?? selectedSectorId;
-            foreach (var (id, _, marker) in overviewMarkers)
-            {
-                var pending = Visible.Any(call => call.SectorId == id && call.IsAwaitingDispatch);
-                var active = pending || Visible.Any(call => call.SectorId == id && call.Status == IncidentStatus.Assigned);
-                var name = SectorNames[id].Short;
-                Caption(marker, active ? $"{name} !" : name);
-                marker.GetComponentInChildren<Text>().color = observer && id == selectedSector ? Warning : Ink;
-                marker.interactable = observer;
-                Style(marker, active);
-            }
-            if (overviewSummary)
-                overviewSummary.SetLocalized(string.Join("\n", Visible.Where(call => call.Status != IncidentStatus.Resolved)
-                    .OrderByDescending(call => call.Priority).Take(4)
-                    .Select(call => $"{SectorName(call.SectorId)} · {IncidentTypeName(call.Type)} · {PriorityName(call.Priority)} · {IncidentStatusName(call)}")
-                    .DefaultIfEmpty("⟦operationsConsole.no_published_incidents⟧")));
-        }
-
-        private void BuildBrigades()
-        {
-            brigades = Rect(sheet, "⟦operationsConsole.team_cards⟧", Vector2.up, new Vector2(34, -114), new Vector2(754,494));
-            brigades.localScale = Vector3.one * 1.08f;
-            Dim(brigades, new Color32(20, 29, 34, 255));
-            Label(brigades, "⟦operationsConsole.observer_teams⟧", new Rect(15, 12, 215, 37), 20, Ink);
-            Button(brigades, "⟦operationsConsole.to_map⟧", new Rect(577, 12, 161, 36), () => brigades.gameObject.SetActive(false));
-            requestHelpButton = Button(brigades, "⟦operationsConsole.request_b_team⟧", new Rect(236, 12, 190, 36), RequestPartnerBrigade);
-            reportSignalButton = Button(brigades, "⟦operationsConsole.notify_b⟧", new Rect(432, 12, 139, 36), ReportSignalToPartner);
-            cameraButton = Button(brigades, "⟦operationsConsole.sector_camera⟧", new Rect(290, 61, 140, 36), ShowSectorCamera);
-            reportTypeButton = Button(brigades, "", new Rect(436, 61, 108, 36), () =>
-            {
-                reportType = (IncidentType)(((int)reportType + 1) % Enum.GetValues(typeof(IncidentType)).Length);
-                RefreshBrigades();
-            });
-            Hover(requestHelpButton,hint,"⟦operationsConsole.request_tower_b_assistance_for⟧");
-            Hover(cameraButton,hint,"⟦operationsConsole.open_selected_sector_feed⟧");
-            brigadeIncident = Label(brigades, "", new Rect(15, 55, 270, 56), 14, Ink, TextAnchor.UpperLeft);
-            Button(brigades, "⟦operationsConsole.next_call⟧", new Rect(550, 61, 188, 36), () =>
-            {
-                var pending = PendingBrigadeCalls();
-                var index = Array.FindIndex(pending, call => call.Id == brigadeIncidentId);
-                if (pending.Length > 0) brigadeIncidentId = pending[(index + 1) % pending.Length].Id;
-                RefreshBrigades();
-            });
-            foreach (PatrolUnitType role in Enum.GetValues(typeof(PatrolUnitType)))
-            {
-                var index = brigadeCards.Count;
-                var x = 15 + (index % 3) * 244;
-                var y = 116 + (index / 3) * 175;
-                var card = Panel(brigades, TeamName(role), Vector2.up, new Vector2(x, -y), new Vector2(230, 159));
-                var portrait = Rect(card, "⟦operationsConsole.portrait⟧", Vector2.up, new Vector2(10, -8), new Vector2(72, 96)).gameObject.AddComponent<RawImage>();
-                portrait.color = new Color32(28, 38, 44, 255);
-                portrait.raycastTarget = false;
-                portraits.Bind(role, portrait);
-                Label(card, TeamName(role), new Rect(90, 8, 128, 40), 16, Accent);
-                var status = Label(card, "", new Rect(90, 50, 128, 52), 14, Ink, TextAnchor.UpperLeft);
-                var send = Button(card, "⟦operationsConsole.dispatch_405⟧", new Rect(12, 110, 206, 36), () => SendBrigade(role));
-                Hover(send,hint,"⟦operationsConsole.send_available_team⟧"+TeamName(role));
-                brigadeCards.Add((role, status, send));
-            }
-            brigades.gameObject.SetActive(false);
-        }
-
-        private void Notify(string text)
-        {
-            brigadeNotice = text;
-            brigadeNoticeUntil = Time.unscaledTime + 6f;
-            RefreshBrigades();
         }
 
         /// <summary>Tower A asks tower B for a crew on the selected published call (the existing assistance request).</summary>
@@ -1039,41 +1023,6 @@ namespace TheLastWatch.Networking.Bootstrap
         private Incident[] PendingBrigadeCalls() => Visible.Where(call => call.IsAwaitingDispatch)
             .OrderByDescending(call => call.Priority).ThenByDescending(call => call.Age).ToArray();
 
-        private void RefreshBrigades()
-        {
-            if (brigades.gameObject.activeInHierarchy) portraits.RenderOnce(this);
-            var pending = PendingBrigadeCalls();
-            var incident = pending.FirstOrDefault(call => call.Id == brigadeIncidentId);
-            brigadeIncidentId = incident?.Id;
-            var sectorId = incident?.SectorId ?? selectedSectorId;
-            var notice = Time.unscaledTime < brigadeNoticeUntil ? "\n" + brigadeNotice : "";
-            brigadeIncident.SetLocalized((incident == null && selectedSectorId != null
-                ? $"⟦operationsConsole.sector_no_calls_you_can¦{SectorName(selectedSectorId)}⟧"
-                : pending.Length == 0 ? "⟦operationsConsole.no_calls_awaiting_dispatch⟧"
-                : incident == null ? "⟦operationsConsole.select_an_incident_sector_on⟧"
-                : $"{SectorName(incident.SectorId)} · {IncidentTypeName(incident.Type)} · {PriorityName(incident.Priority)}    ({Array.IndexOf(pending, incident) + 1}/{pending.Length})") + notice);
-            var canObserve = sectorId != null && ReserveSectors.TryGet(sectorId, out var definition) &&
-                definition.ObservingTowers.Contains(TowerId.North);
-            requestHelpButton.interactable = incident != null && !root.Assistance.Requests.Any(r =>
-                r.IncidentId == incident.Id && r.RequestingTower == TowerId.North &&
-                (r.Status == AssistanceRequestStatus.Requested || r.Status == AssistanceRequestStatus.Accepted));
-            reportSignalButton.interactable = incident == null && selectedSectorId != null && canObserve;
-            cameraButton.interactable = SurveillanceMonitor.ChannelForSector(sectorId) >= 0;
-            Caption(reportTypeButton, "⟦operationsConsole.type⟧" + IncidentTypeName(reportType));
-            reportTypeButton.interactable = incident == null && selectedSectorId != null;
-            foreach (var card in brigadeCards)
-            {
-                var total = root.Patrols.Units.Count(unit => unit.Owner == TowerId.North && unit.Type == card.Role);
-                var available = root.Patrols.Units.Count(unit => unit.Owner == TowerId.North && unit.Type == card.Role &&
-                    unit.Status == PatrolUnitStatus.Available);
-                var unit = root.Patrols.FindAvailable(TowerId.North, card.Role);
-                var correctRole = incident != null && PatrolSpecialization.RequiredFor(incident.Type) == card.Role;
-                card.Send.interactable = correctRole && unit != null;
-                card.Status.SetLocalized($"⟦operationsConsole.available_of_n¦{available}¦{total}⟧" + (available == 0 ? "⟦operationsConsole.no_team_available⟧"
-                    : incident == null ? "⟦operationsConsole.standing_by⟧" : correctRole ? $"⟦operationsConsole.ready_419¦{unit.Id}⟧" : "⟦operationsConsole.different_specialty⟧"));
-            }
-        }
-
         private void SendBrigade(PatrolUnitType role)
         {
             if (stations.ActiveTower != TowerId.North || !brigades.gameObject.activeInHierarchy) return;
@@ -1098,35 +1047,15 @@ namespace TheLastWatch.Networking.Bootstrap
             }
         }
 
-        private void BuildDevicePrompt(RectTransform parent)
-        {
-            devicePrompt = Rect(parent, "⟦operationsConsole.device_hint⟧", LowerCenter, new Vector2(0, 90), new Vector2(310, 40));
-            var background = devicePrompt.gameObject.AddComponent<Image>();
-            background.color = new Color32(12, 20, 25, 205);
-            background.raycastTarget = false;
-            var keycap = Rect(devicePrompt, "⟦operationsConsole.key⟧", Vector2.up, new Vector2(8, -7), new Vector2(26, 26));
-            var keyFill = keycap.gameObject.AddComponent<Image>();
-            keyFill.color = new Color32(44, 59, 68, 230);
-            keyFill.raycastTarget = false;
-            var outline = keycap.gameObject.AddComponent<Outline>();
-            outline.effectColor = new Color32(142, 164, 176, 155);
-            outline.effectDistance = new Vector2(1, -1);
-            deviceKey = Label(keycap, "", new Rect(0, 0, 26, 26), 15, Ink, TextAnchor.MiddleCenter);
-            deviceAction = Label(devicePrompt, "", new Rect(44, 0, 258, 40), 15, Ink);
-            var status = Panel(devicePrompt, "⟦operationsConsole.radio_message⟧", LowerCenter, new Vector2(0, 47), new Vector2(310, 58));
-            status.GetComponent<Image>().color = new Color32(12, 20, 25, 220);
-            deviceStatus = Label(status, "", new Rect(10, 3, 290, 52), 14, Ink);
-            devicePrompt.gameObject.SetActive(false);
-        }
-
         private void UpdateDevicePrompt(Keyboard keyboard, bool escapePressed)
         {
-            var zone = InMenu ? null : player.NearbyInteraction();
-            if (promptedZone != zone)
+            if (!InMenu && player.IsUsingBinoculars)
             {
-                promptedZone = zone;
-                showDeviceStatus = false;
+                devicePrompt.gameObject.SetActive(true);
+                SetKeyPrompt(deviceKey, deviceAction, "E", "⟦hud.lower_binoculars⟧");
+                return;
             }
+            var zone = InMenu ? null : player.NearbyInteraction();
             devicePrompt.gameObject.SetActive(zone);
             if (!zone) return;
 
@@ -1135,57 +1064,59 @@ namespace TheLastWatch.Networking.Bootstrap
                 case TowerInteractionZone.DeviceType.Floodlights:
                     if (!escapePressed && keyboard?.kKey.wasPressedThisFrame == true)
                         ToggleSpotlight(zone.SpotlightIndex);
-                    deviceKey.SetLocalized("K");
-                    deviceAction.SetLocalized(ActiveSpotlights && ActiveSpotlights.IsOn(zone.SpotlightIndex)
+                    SetKeyPrompt(deviceKey, deviceAction, "K", ActiveSpotlights && ActiveSpotlights.IsOn(zone.SpotlightIndex)
                         ? "⟦operationsConsole.switch_spotlight_off⟧" : "⟦operationsConsole.switch_spotlight_on⟧");
                     break;
                 case TowerInteractionZone.DeviceType.DeskTransceiver:
-                    if (!escapePressed && keyboard?.rKey.wasPressedThisFrame == true)
-                    {
-                        radio.SendCall(0);
-                        showDeviceStatus = true;
-                    }
-                    deviceKey.SetLocalized("R");
-                    deviceAction.SetLocalized("⟦operationsConsole.radio_check_link⟧");
+                    if (!escapePressed && keyboard?.rKey.wasPressedThisFrame == true) radio.SendCall(0);
+                    SetKeyPrompt(deviceKey, deviceAction, "R", "⟦operationsConsole.radio_check_link⟧");
                     break;
                 case TowerInteractionZone.DeviceType.StatusPanel:
-                    if (!escapePressed && keyboard?.yKey.wasPressedThisFrame == true)
-                    {
-                        radio.SendCall(1);
-                        showDeviceStatus = true;
-                    }
-                    deviceKey.SetLocalized("Y");
-                    deviceAction.SetLocalized("⟦operationsConsole.console_get_tower_status⟧");
+                    if (!escapePressed && keyboard?.yKey.wasPressedThisFrame == true) radio.SendCall(1);
+                    SetKeyPrompt(deviceKey, deviceAction, "Y", "⟦operationsConsole.console_get_tower_status⟧");
                     break;
                 case TowerInteractionZone.DeviceType.Binoculars:
-                    deviceKey.SetLocalized("E");
-                    deviceAction.SetLocalized("⟦operationsConsole.use_binoculars⟧");
+                    SetKeyPrompt(deviceKey, deviceAction, "E", "⟦operationsConsole.use_binoculars⟧");
+                    break;
+                case TowerInteractionZone.DeviceType.PowerPanel:
+                    if (!escapePressed && keyboard?.zKey.wasPressedThisFrame == true && player.TryOperatePowerSwitch())
+                    {
+                        devicePrompt.gameObject.SetActive(false);
+                        break;
+                    }
+                    var panel = zone.GetComponentInParent<EmergencyPowerPanel>();
+                    SetKeyPrompt(deviceKey, deviceAction, "Z", panel && panel.State.BreakerOn
+                        ? "⟦power.switch_off⟧" : "⟦power.switch_on⟧");
                     break;
                 case TowerInteractionZone.DeviceType.MessageReceiver:
-                    if (!escapePressed && keyboard?.tKey.wasPressedThisFrame == true)
-                        showDeviceStatus = !showDeviceStatus;
-                    deviceKey.SetLocalized("T");
-                    deviceAction.SetLocalized(showDeviceStatus ? "⟦operationsConsole.hide_message⟧" : "⟦operationsConsole.receiver_last_message⟧");
+                    if (!escapePressed && keyboard?.tKey.wasPressedThisFrame == true) ShowRadioToast();
+                    SetKeyPrompt(deviceKey, deviceAction, "T", "⟦operationsConsole.receiver_last_message⟧");
                     break;
             }
-            deviceStatus.transform.parent.gameObject.SetActive(showDeviceStatus);
-            if (showDeviceStatus) deviceStatus.SetLocalized(radio.LatestMessage);
+        }
+
+        private void SwitchPost()
+        {
+            ClosePause();
+            stations.TrySwitch(stations.ActiveTower == TowerId.North ? TowerId.South : TowerId.North);
         }
 
         private void BuildPause(RectTransform layer)
         {
             Dim(layer, new Color32(5, 11, 12, 180));
-            var panel = Panel(layer, "⟦operationsConsole.pause_controls⟧", new Vector2(.5f, .5f), Vector2.zero, new Vector2(360, 505));
+            var panel = Panel(layer, "⟦operationsConsole.pause_controls⟧", new Vector2(.5f, .5f), Vector2.zero, new Vector2(360, 549));
             Label(panel, "⟦operationsConsole.shift_paused⟧", new Rect(20, 13, 320, 42), 28, Ink, TextAnchor.MiddleCenter);
             Button(panel, "⟦operationsConsole.resume⟧", new Rect(20, 62, 320, 38), ClosePause, true);
             Button(panel, "⟦operationsConsole.settings⟧", new Rect(20, 106, 320, 38), () => ShowOptions(0));
             Button(panel, "⟦operationsConsole.invite_friend⟧", new Rect(20, 150, 320, 38), ShowInvite);
             Button(panel, "⟦operationsConsole.shift_log⟧", new Rect(20, 194, 320, 38), () => ShowOptions(2));
-            Button(panel, "⟦operationsConsole.main_menu_448⟧", new Rect(20, 238, 320, 38), ReturnToLobby);
-            Button(panel, "⟦operationsConsole.quit_game⟧", new Rect(20, 282, 320, 38), Application.Quit);
-            Label(panel, "⟦operationsConsole.co_op_link⟧", new Rect(20, 333, 320, 26), 16, Accent);
-            pauseStatus = Label(panel, "", new Rect(20, 363, 320, 83), 15, Ink, TextAnchor.UpperLeft);
-            Button(panel, "⟦operationsConsole.share_team⟧", new Rect(20, 451, 320, 38), () =>
+            // Solo play may change posts mid-shift (ТЗ: "один игрок со сменой поста"); this used to live in the desk's session bar.
+            nextTower = Button(panel, "⟦pause.switch_post⟧", new Rect(20, 238, 320, 38), SwitchPost);
+            Button(panel, "⟦operationsConsole.main_menu_448⟧", new Rect(20, 282, 320, 38), ReturnToLobby);
+            Button(panel, "⟦operationsConsole.quit_game⟧", new Rect(20, 326, 320, 38), Application.Quit);
+            Label(panel, "⟦operationsConsole.co_op_link⟧", new Rect(20, 377, 320, 26), 16, Accent);
+            pauseStatus = Label(panel, "", new Rect(20, 407, 320, 83), 15, Ink, TextAnchor.UpperLeft);
+            Button(panel, "⟦operationsConsole.share_team⟧", new Rect(20, 495, 320, 38), () =>
             {
                 ClosePause();
                 if (shareCrew && shareCrew.interactable) shareCrew.onClick.Invoke();
@@ -1194,54 +1125,222 @@ namespace TheLastWatch.Networking.Bootstrap
             });
         }
 
+        private const float SettingsWidth = 660f, SettingsHeight = 460f;
+        private const float SettingsPad = 24f, SettingsBodyTop = 122f, SettingsControlX = 330f;
+        private const string MasterVolumePreference = "ReserveMasterVolume";
+        private Text journalBody, qualityHint, masterValue, radioValue;
+        private Button[] settingsTabs, qualityButtons, displayButtons, languageButtons, focusButtons;
+        private RectTransform[] settingsPages;
+        private RectTransform settingsTabStrip, settingsTabDivider;
+
+        /// <summary>
+        /// Settings window: four tabs of label-left / control-right rows. The same window shows the shift
+        /// journal with the tabs hidden, so every popup of the game shares one frame.
+        /// </summary>
         private void BuildOptions(RectTransform panel)
         {
-            settingsTitle = Label(panel, "", new Rect(20, 14, 510, 200), 17, Ink, TextAnchor.UpperLeft);
-            sessionSettings = Layer(panel, "⟦operationsConsole.graphics_and_sound⟧");
-            Label(sessionSettings, "⟦settings.language⟧", new Rect(20, 67, 140, 34), 16, Ink);
-            Button russian = null, english = null;
-            void ChooseLanguage(string code)
+            settingsTitle = Label(panel, "⟦settings.title⟧", new Rect(SettingsPad, 18, 420, 34), TypeScale.Heading, Ink,
+                TextAnchor.MiddleLeft, FontRole.SemiBold);
+            settingsTabStrip = Rect(panel, "Tabs", Vector2.up, new Vector2(SettingsPad, -64), new Vector2(SettingsWidth - SettingsPad * 2, 36));
+            settingsTabs = Segmented(settingsTabStrip,
+                new[] { "⟦settings.tab_game⟧", "⟦settings.tab_graphics⟧", "⟦settings.tab_sound⟧", "⟦settings.tab_controls⟧" },
+                new Rect(0, 0, SettingsWidth - SettingsPad * 2, 36), ShowSettingsTab);
+            settingsTabDivider = Divider(panel, Vector2.up, new Vector2(SettingsPad, -110), SettingsWidth - SettingsPad * 2);
+
+            RectTransform Page(string name)
             {
-                LocalizationManager.SetLanguage(code);
-                Style(russian, code == "ru");
-                Style(english, code == "en");
+                var page = Rect(panel, name, Vector2.up, new Vector2(SettingsPad, -SettingsBodyTop),
+                    new Vector2(SettingsWidth - SettingsPad * 2, 268));
+                return page;
             }
-            russian = Button(sessionSettings, "⟦language.ru⟧", new Rect(174, 67, 166, 34),
-                () => ChooseLanguage("ru"), LocalizationManager.Language == "ru");
-            english = Button(sessionSettings, "⟦language.en⟧", new Rect(354, 67, 166, 34),
-                () => ChooseLanguage("en"), LocalizationManager.Language == "en");
+            sessionSettings = Page("⟦operationsConsole.graphics_and_sound⟧");
+            settingsPages = new[] { sessionSettings, Page("Graphics"), Page("Sound"), Page("Controls") };
+            BuildGameSettings(settingsPages[0]);
+            BuildGraphicsSettings(settingsPages[1]);
+            BuildSoundSettings(settingsPages[2]);
+            BuildControlsGuide(settingsPages[3]);
+            // The journal has no tabs, so its text starts right under the title.
+            journalBody = Label(panel, "", new Rect(SettingsPad, 68, SettingsWidth - SettingsPad * 2, 322),
+                TypeScale.Body, Ink, TextAnchor.UpperLeft, FontRole.Mono);
+            journalBody.resizeTextForBestFit = false;
+
+            Divider(panel, Vector2.up, new Vector2(SettingsPad, -400), SettingsWidth - SettingsPad * 2);
+            Label(panel, "⟦settings.esc_close⟧", new Rect(SettingsPad, 412, 300, 36), TypeScale.Body, Muted);
+            Button(panel, "⟦operationsConsole.close⟧", new Rect(SettingsWidth - SettingsPad - 140, 412, 140, 36),
+                () => options.gameObject.SetActive(false));
+        }
+
+        /// <summary>One settings row: a title and a one-line hint on the left; the control goes at <see cref="SettingsControlX"/>.</summary>
+        private static Text SettingsRow(Transform page, float y, string title, string hint)
+        {
+            Label(page, title, new Rect(0, y, SettingsControlX - 16, 22), TypeScale.BodyLarge, Ink, TextAnchor.MiddleLeft, FontRole.Medium);
+            return Label(page, hint, new Rect(0, y + 24, SettingsControlX - 16, 18), TypeScale.Body, Muted);
+        }
+
+        private float ControlWidth => SettingsWidth - SettingsPad * 2 - SettingsControlX;
+
+        private void BuildGameSettings(RectTransform page)
+        {
+            SettingsRow(page, 8, "⟦settings.language⟧", "⟦settings.language_hint⟧");
+            languageButtons = Segmented(page, new[] { "⟦language.ru⟧", "⟦language.en⟧" },
+                new Rect(SettingsControlX, 10, ControlWidth, 36), index =>
+                {
+                    LocalizationManager.SetLanguage(index == 0 ? "ru" : "en");
+                    RefreshSettingsSelection();
+                });
+
+            cinematicFocus = GameObject.Find("Reserve cinematic focus")?.GetComponent<Volume>();
+            if (!cinematicFocus) return;
+            cinematicFocusEnabled = PlayerPrefs.GetInt(CinematicFocusPreference, 0) != 0;
+            SettingsRow(page, 74, "⟦settings.focus⟧", "⟦settings.focus_hint⟧");
+            focusButtons = Segmented(page, new[] { "⟦settings.off⟧", "⟦settings.on⟧" },
+                new Rect(SettingsControlX, 76, ControlWidth, 36), index =>
+                {
+                    cinematicFocusEnabled = index == 1;
+                    PlayerPrefs.SetInt(CinematicFocusPreference, cinematicFocusEnabled ? 1 : 0);
+                    PlayerPrefs.Save();
+                    RefreshSettingsSelection();
+                });
+        }
+
+        private void BuildGraphicsSettings(RectTransform page)
+        {
             if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset pipeline)
             {
                 renderPipeline = pipeline;
-                Label(sessionSettings, "⟦operationsConsole.d_render_scale⟧", new Rect(20, 103, 510, 28), 16, Muted);
-                renderScaleButtons = new Button[RenderScalePercentages.Length];
-                for (var index = 0; index < renderScaleButtons.Length; index++)
-                {
-                    var scale = RenderScalePercentages[index];
-                    renderScaleButtons[index] = Button(sessionSettings, $"{scale}%", new Rect(20 + index * 130, 138, 113, 40),
-                        () => SetRenderScale(scale, true));
-                }
-                var saved = PlayerPrefs.GetInt(RenderScalePreference, 100);
-                SetRenderScale(RenderScalePercentages.Contains(saved) ? saved : 100, false);
+                Label(page, "⟦settings.quality⟧", new Rect(0, 8, 300, 22), TypeScale.BodyLarge, Ink, TextAnchor.MiddleLeft, FontRole.Medium);
+                qualityHint = Label(page, "", new Rect(0, 32, 560, 18), TypeScale.Body, Muted);
+                qualityButtons = Segmented(page,
+                    new[] { "⟦settings.ultra⟧", "⟦settings.high⟧", "⟦settings.medium⟧", "⟦settings.low⟧" },
+                    new Rect(0, 58, SettingsWidth - SettingsPad * 2, 36), index => SetRenderScale(RenderScalePercentages[index], true));
+                var defaultScale = Screen.height >= 1600 ? 70 : 100;
+                var saved = PlayerPrefs.HasKey(RenderScalePreference)
+                    ? PlayerPrefs.GetInt(RenderScalePreference, defaultScale)
+                    : defaultScale;
+                SetRenderScale(RenderScalePercentages.Contains(saved) ? saved : defaultScale, false);
             }
-            Button(sessionSettings, "⟦operationsConsole.k_uhd_full_screen⟧", new Rect(20, 190, 243, 40),
-                () => Screen.SetResolution(3840, 2160, FullScreenMode.FullScreenWindow));
-            Button(sessionSettings, "⟦operationsConsole.p_window⟧", new Rect(277, 190, 243, 40),
-                () => Screen.SetResolution(1920, 1080, FullScreenMode.Windowed));
-            cinematicFocus = GameObject.Find("Reserve cinematic focus")?.GetComponent<Volume>();
-            if (cinematicFocus)
-            {
-                cinematicFocusEnabled = PlayerPrefs.GetInt(CinematicFocusPreference, 0) != 0;
-                cinematicFocusButton = Button(sessionSettings, FocusLabel(), new Rect(20, 293, 243, 40), () =>
+
+            SettingsRow(page, 124, "⟦settings.display⟧", "⟦settings.display_hint⟧");
+            displayButtons = Segmented(page, new[] { "⟦settings.fullscreen⟧", "⟦settings.windowed⟧" },
+                new Rect(SettingsControlX, 126, ControlWidth, 36), index =>
                 {
-                    cinematicFocusEnabled = !cinematicFocusEnabled;
-                    cinematicFocusButton.GetComponentInChildren<Text>().SetLocalized(FocusLabel());
-                    PlayerPrefs.SetInt(CinematicFocusPreference, cinematicFocusEnabled ? 1 : 0);
-                    PlayerPrefs.Save();
+                    var native = Screen.currentResolution;
+                    if (index == 0)
+                    {
+                        Screen.SetResolution(native.width, native.height, FullScreenMode.FullScreenWindow);
+                    }
+                    else
+                    {
+                        // Largest 16:9 window that leaves room for the menu bar and dock.
+                        var (width, height) = native.width >= 2134 && native.height >= 1200 ? (1920, 1080)
+                            : native.width >= 1778 && native.height >= 1000 ? (1600, 900) : (1280, 720);
+                        Screen.SetResolution(width, height, FullScreenMode.Windowed);
+                    }
+                    selectedDisplay = index;
+                    RefreshSettingsSelection();
                 });
+            selectedDisplay = Screen.fullScreenMode == FullScreenMode.Windowed ? 1 : 0;
+        }
+
+        private int selectedDisplay;
+
+        private void BuildSoundSettings(RectTransform page)
+        {
+            AudioListener.volume = PlayerPrefs.GetFloat(MasterVolumePreference, 1f);
+            SettingsRow(page, 8, "⟦settings.master_volume⟧", "⟦settings.master_hint⟧");
+            masterValue = VolumeSlider(page, 14, AudioListener.volume, value =>
+            {
+                AudioListener.volume = value;
+                PlayerPrefs.SetFloat(MasterVolumePreference, value);
+            });
+            SettingsRow(page, 74, "⟦operationsConsole.radio_volume⟧", "⟦settings.radio_hint⟧");
+            radioValue = VolumeSlider(page, 80, radio.Volume, value => radio.Volume = value);
+        }
+
+        private Text VolumeSlider(Transform page, float y, float volume, Action<float> change)
+        {
+            var width = ControlWidth - 56;
+            var body = Rect(page, "Volume", Vector2.up, new Vector2(SettingsControlX, -y), new Vector2(width, 24));
+            var slider = body.gameObject.AddComponent<Slider>();
+            var (_, fill) = ProgressBar(body, "Track", new Rect(0, 9, width, 6), Accent, SurfaceInset);
+            fill.type = Image.Type.Filled;
+            fill.fillMethod = Image.FillMethod.Horizontal;
+            fill.sprite = null;
+            var travel = Layer(body, "⟦operationsConsole.slider_travel⟧");
+            travel.offsetMin = new Vector2(9, 0);
+            travel.offsetMax = new Vector2(-9, 0);
+            var knob = StatusDot(travel, "⟦operationsConsole.handle⟧", new Vector2(.5f, .5f), Vector2.zero, 18, Ink);
+            slider.targetGraphic = knob;
+            slider.handleRect = knob.rectTransform;
+            var readout = Label(page, "", new Rect(SettingsControlX + width + 8, y, 48, 24), TypeScale.Body, Muted,
+                TextAnchor.MiddleRight, FontRole.Mono);
+            void Show(float value)
+            {
+                fill.fillAmount = value;
+                readout.text = $"{Mathf.RoundToInt(value * 100)}%";
             }
-            Slider(sessionSettings, "⟦operationsConsole.radio_volume⟧", 254, radio.Volume, value => radio.Volume = value);
-            Button(panel, "⟦operationsConsole.close⟧", new Rect(365, 293, 165, 40), () => options.gameObject.SetActive(false));
+            slider.value = volume;
+            Show(volume);
+            slider.onValueChanged.AddListener(value =>
+            {
+                change(value);
+                Show(value);
+            });
+            return readout;
+        }
+
+        private static readonly (string Key, string Action)[] ControlKeys =
+        {
+            ("W A S D", "⟦controls.move⟧"), ("Shift", "⟦controls.run⟧"), ("E", "⟦controls.desk⟧"),
+            ("Esc", "⟦controls.back⟧"), ("⟦controls.space_key⟧", "⟦controls.jump⟧"), ("U", "⟦controls.flashlight⟧"),
+            ("V", "⟦controls.view⟧"), ("K", "⟦controls.spotlights⟧"), ("M", "⟦controls.fog⟧"), ("Tab", "⟦controls.journal⟧")
+        };
+
+        /// <summary>Key caps in two columns, then one line per tower role: the whole "how to play" in one glance.</summary>
+        private void BuildControlsGuide(RectTransform page)
+        {
+            const float column = 306f;
+            for (var i = 0; i < ControlKeys.Length; i++)
+            {
+                var x = i / 5 * column;
+                var y = 4 + i % 5 * 36;
+                var (key, action) = ControlKeys[i];
+                var capWidth = key.Length > 3 ? 76f : 40f;
+                var cap = Card(page, "Key " + key, Vector2.up, new Vector2(x, -y), new Vector2(capWidth, 28),
+                    SurfaceElevated, BorderFocus, Spacing.RadiusMonitor);
+                MonoLabel(cap, key, new Rect(0, 0, capWidth, 28), TypeScale.Caption, Ink, TextAnchor.MiddleCenter, true);
+                Label(page, action, new Rect(x + capWidth + 12, y, column - capWidth - 24, 28), TypeScale.Body, Ink);
+            }
+            Divider(page, Vector2.up, new Vector2(0, -194), SettingsWidth - SettingsPad * 2);
+            var roles = Label(page, "⟦settings.roles⟧", new Rect(0, 204, SettingsWidth - SettingsPad * 2, 60), TypeScale.Body, Muted,
+                TextAnchor.UpperLeft);
+            roles.resizeTextForBestFit = false;
+        }
+
+        private void ShowSettingsTab(int tab)
+        {
+            for (var i = 0; i < settingsPages.Length; i++)
+            {
+                settingsPages[i].gameObject.SetActive(i == tab);
+                SetSelected(settingsTabs[i], i == tab);
+            }
+            RefreshSettingsSelection();
+        }
+
+        private void RefreshSettingsSelection()
+        {
+            for (var i = 0; i < languageButtons.Length; i++)
+                SetSelected(languageButtons[i], (i == 0 ? "ru" : "en") == LocalizationManager.Language);
+            if (focusButtons != null)
+                for (var i = 0; i < focusButtons.Length; i++) SetSelected(focusButtons[i], (i == 1) == cinematicFocusEnabled);
+            if (displayButtons != null)
+                for (var i = 0; i < displayButtons.Length; i++) SetSelected(displayButtons[i], i == selectedDisplay);
+            if (qualityButtons != null && renderPipeline)
+            {
+                var percent = Mathf.RoundToInt(renderPipeline.renderScale * 100f);
+                for (var i = 0; i < qualityButtons.Length; i++) SetSelected(qualityButtons[i], RenderScalePercentages[i] == percent);
+                qualityHint.SetLocalized($"⟦settings.quality_hint¦{percent}⟧");
+            }
         }
 
         private string FocusLabel() => cinematicFocusEnabled ? "⟦operationsConsole.cinematic_focus_on⟧" : "⟦operationsConsole.cinematic_focus_off⟧";
@@ -1251,18 +1350,13 @@ namespace TheLastWatch.Networking.Bootstrap
             renderPipeline.renderScale = percent / 100f;
             if (observation.TargetCamera.TryGetComponent<UniversalAdditionalCameraData>(out var cameraData))
             {
-                var enableShadows = percent >= 85;
+                var enableShadows = percent >= 70;
                 var newlyEnabled = enableShadows && !cameraData.renderShadows;
                 cameraData.renderShadows = enableShadows;
                 if (save && newlyEnabled && terrain.TryGetComponent<ReserveForestRenderer>(out var forest))
                     forest.WarmupForest();
             }
-            for (var index = 0; index < renderScaleButtons.Length; index++)
-            {
-                var label = renderScaleButtons[index].GetComponentInChildren<Text>();
-                var scale = RenderScalePercentages[index];
-                label.SetLocalized(scale == percent ? $"⟦operationsConsole.active¦{scale}⟧" : $"{scale}%");
-            }
+            if (qualityButtons != null) RefreshSettingsSelection();
             if (!save) return;
             PlayerPrefs.SetInt(RenderScalePreference, percent);
             PlayerPrefs.Save();
@@ -1291,38 +1385,30 @@ namespace TheLastWatch.Networking.Bootstrap
             return input;
         }
 
-        private static Slider Slider(Transform parent, string title, int y, float volume, Action<float> change)
-        {
-            Label(parent, title, new Rect(20, y - 22, 250, 22), 14, Muted);
-            var body = Rect(parent, title, Vector2.up, new Vector2(30, -y), new Vector2(280, 28));
-            var slider = body.gameObject.AddComponent<Slider>();
-            var track = Rect(body, "⟦operationsConsole.track⟧", new Vector2(0, .5f), Vector2.zero, new Vector2(280, 4));
-            track.gameObject.AddComponent<Image>().color = Muted;
-            var container = Layer(body, "⟦operationsConsole.slider_travel⟧");
-            container.offsetMin = new Vector2(9, 0);
-            container.offsetMax = new Vector2(-9, 0);
-            var knob = Rect(container, "⟦operationsConsole.handle⟧", new Vector2(.5f, .5f), Vector2.zero, new Vector2(18, 26));
-            slider.targetGraphic = knob.gameObject.AddComponent<Image>();
-            slider.targetGraphic.color = Accent;
-            slider.handleRect = knob;
-            slider.value = volume;
-            slider.onValueChanged.AddListener(value => change(value));
-            return slider;
-        }
-
         private void Update()
         {
             var keyboard = Keyboard.current;
             var escapePressed = keyboard?.escapeKey.wasPressedThisFrame == true;
             if (UpdateFlood(keyboard, escapePressed)) return;
+            // Esc closes the topmost popup first, before it means "back" or "pause".
+            if (escapePressed && (options.gameObject.activeSelf || invite.gameObject.activeSelf))
+            {
+                options.gameObject.SetActive(false);
+                invite.gameObject.SetActive(false);
+                escapePressed = false;
+            }
+            if (lobby.gameObject.activeSelf && !options.gameObject.activeSelf && !invite.gameObject.activeSelf &&
+                play.interactable && (keyboard?.enterKey.wasPressedThisFrame == true || keyboard?.numpadEnterKey.wasPressedThisFrame == true))
+                Play();
             if (escapePressed && !InMenu && logistics.gameObject.activeSelf) logistics.gameObject.SetActive(false);
             else if (escapePressed && !InMenu && !choosingMonitor && !secondaryScreen && leftMap.IsOpen) leftMap.SetOpen(false);
+            else if (escapePressed && !InMenu && secondaryScreen && surveillance.TryStepBack()) { }
             else if (escapePressed && !lobby.gameObject.activeSelf && (InMenu || !BackFromWorkspace())) TogglePause();
             if (pause.gameObject.activeSelf)
             {
                 UpdateSimulationPause();
-                pause.GetComponent<CanvasGroup>().interactable =
-                    !options.gameObject.activeSelf && !invite.gameObject.activeSelf;
+                if (pauseCanvasGroup)
+                    pauseCanvasGroup.interactable = !options.gameObject.activeSelf && !invite.gameObject.activeSelf;
             }
 
             if (!player.IsWalking && !InMenu && keyboard?.kKey.wasPressedThisFrame == true &&
@@ -1335,11 +1421,10 @@ namespace TheLastWatch.Networking.Bootstrap
             var seated = !player.IsWalking && !InMenu;
             if (cinematicFocus)
                 cinematicFocus.weight = cinematicFocusEnabled && player.IsWalking && !player.IsUsingBinoculars && !InMenu ? 1f : 0f;
-            deskPrompt.gameObject.SetActive(!InMenu && !WorkspaceOpen && (player.CanUseDesk || (!player.IsWalking && !secondaryScreen && (choosingMonitor || !leftMap.IsOpen) && !logistics.gameObject.activeSelf)));
-            walkingActions.gameObject.SetActive(!InMenu && player.IsWalking && player.HasLeftDesk && !player.IsUsingBinoculars);
-            if (walkingActions.gameObject.activeSelf)
-                flashlightAction.GetComponentInChildren<Text>().SetLocalized(player.FlashlightOn ? "⟦operationsConsole.u_light_on⟧" : "⟦operationsConsole.u_light⟧");
-            if (seated && !deskWasSeated) ShowMonitorChooser();
+            UpdateWalkingHud();
+            if (seated && !deskWasSeated) EnterDesk();
+            if (seated && keyboard?.qKey.wasPressedThisFrame == true && !invite.gameObject.activeSelf &&
+                !options.gameObject.activeSelf && !fullMap.IsOpen) SwitchMonitor();
             if (seated && !Mathf.Approximately(framedAspect, observation.TargetCamera.aspect))
             {
                 framedAspect = observation.TargetCamera.aspect;
@@ -1354,7 +1439,8 @@ namespace TheLastWatch.Networking.Bootstrap
             ShowLegacyHud(seated && !choosingMonitor && !secondaryScreen && dispatchOpen);
             surveillance.SetDeskActive(seated && (choosingMonitor || secondaryScreen));
             cameraRaycaster.enabled = seated && !choosingMonitor && secondaryScreen;
-            consoleSurface.GetComponent<GraphicRaycaster>().enabled = seated && !choosingMonitor && !secondaryScreen && !WorkspaceOpen;
+            if (consoleRaycaster)
+                consoleRaycaster.enabled = seated && !choosingMonitor && !secondaryScreen && !WorkspaceOpen;
             if (player.IsWalking)
             {
                 if (WorkspaceOpen || logistics.gameObject.activeSelf) ResetWorkspace();
@@ -1432,22 +1518,16 @@ namespace TheLastWatch.Networking.Bootstrap
                 $"{group.Count(unit => unit.Status == PatrolUnitStatus.Available)} / {group.Count()}")));
             var waiting = coop.PlayingOnline || coop.HasConnectionAttempt;
             var link = coop.Connected ? (coop.PartnerReady ? "⟦operationsConsole.partner_ready⟧" : "⟦operationsConsole.partner_connected_waiting⟧") : waiting ? "⟦operationsConsole.waiting_for_partner⟧" : "⟦operationsConsole.solo⟧";
-            lobbyStatus.SetLocalized($"{link}\n{role}");
+            lobbyStatus.SetLocalized(waiting ? link : link + "⟦lobby.enter_hint⟧");
             pauseStatus.SetLocalized($"⟦ui.you_npartner_n¦{role}¦{(coop.Connected ? "⟦ui.online⟧" : "⟦ui.offline⟧")}⟧" +
                 (waiting ? "⟦operationsConsole.online_shift_continues⟧" : "⟦operationsConsole.request_help_at_dispatch⟧"));
             inviteStatus.SetLocalized($"{link}\n{coop.Status}" + (string.IsNullOrEmpty(coop.InviteCode) ? "" : $"⟦operationsConsole.ninvite_code¦{coop.InviteCode}⟧"));
-            clock.SetLocalized($"{now:HH:mm}\n{now:dd.MM.yyyy}");
-            north.interactable = !waiting && !observer;
-            south.interactable = !waiting && observer;
+            SetRoleCard(north, northMark, observer, !waiting);
+            SetRoleCard(south, southMark, !observer, !waiting);
             nextTower.interactable = !waiting;
             campaignButton.interactable = !coop.IsGuest && (!waiting || (coop.Connected && coop.LocalReady && coop.PartnerReady));
             play.interactable = !waiting || (coop.Connected && coop.LocalReady && coop.PartnerReady);
-            dayButton.interactable = lighting;
-            rainButton.interactable = weather;
-            Caption(dayButton, lighting.IsNight ? "⟦operationsConsole.day⟧" : "⟦operationsConsole.night⟧");
-            Caption(rainButton, weather.IsRaining ? "⟦operationsConsole.rain_on⟧" : "⟦operationsConsole.rain_off⟧");
             readyButton.gameObject.SetActive(waiting);
-            inviteFriend.gameObject.SetActive(!waiting);
             Caption(readyButton, coop.LocalReady ? "⟦operationsConsole.ready_501⟧" : "⟦operationsConsole.ready⟧");
             if (WorkspaceOpen) RefreshWorkspace();
             if (selectedDetail != null) RefreshDetail();
@@ -1686,6 +1766,7 @@ namespace TheLastWatch.Networking.Bootstrap
             if (closingMenu || !lobby.gameObject.activeSelf || root.Session.State != GameSessionState.Running) return;
             lighting.SetNight(true);
             lobby.gameObject.SetActive(false);
+            StartCoroutine(FadeInWorld());
             player.BeginWalking();
             invite.gameObject.SetActive(false);
             options.gameObject.SetActive(false);
@@ -1757,19 +1838,25 @@ namespace TheLastWatch.Networking.Bootstrap
             invite.gameObject.SetActive(true);
         }
 
+        /// <summary>Opens the shared popup: 0 settings, 1 how to play (controls tab), 2 shift journal.</summary>
         private void ShowOptions(int page)
         {
             section = page;
-            var showSettings = page == 0;
-            sessionSettings.gameObject.SetActive(showSettings);
-            settingsTitle.rectTransform.sizeDelta = new Vector2(510, showSettings ? 51 : 266);
-            settingsTitle.SetLocalized(page switch
+            var journal = page == 2;
+            settingsTabStrip.gameObject.SetActive(!journal);
+            settingsTabDivider.gameObject.SetActive(!journal);
+            journalBody.gameObject.SetActive(journal);
+            if (journal)
             {
-                0 => "⟦operationsConsole.settings_n_nchange_time_and⟧",
-                1 => "⟦operationsConsole.guide_n_ntower_a_operates⟧",
-                _ => ""
-            });
-            if (page == 2) RefreshJournal();
+                foreach (var tabPage in settingsPages) tabPage.gameObject.SetActive(false);
+                settingsTitle.SetLocalized("⟦operationsConsole.shift_log⟧");
+                RefreshJournal();
+            }
+            else
+            {
+                settingsTitle.SetLocalized("⟦settings.title⟧");
+                ShowSettingsTab(page == 1 ? 3 : 0);
+            }
             PlacePopup(options);
             options.gameObject.SetActive(true);
         }
@@ -1784,9 +1871,9 @@ namespace TheLastWatch.Networking.Bootstrap
 
         private void RefreshJournal()
         {
-            var events = root.IncidentService.EventLog.Records.Reverse().Take(7)
-                .Select(item => $"#{item.Sequence}   {SectorName(item.SectorId)}   {SecurityDashboard.EventName(item.Type)}   {item.UnitId}");
-            settingsTitle.SetLocalized("⟦operationsConsole.shift_log_n_n⟧" + string.Join("\n", events.DefaultIfEmpty("⟦operationsConsole.no_events_yet⟧")));
+            var events = root.IncidentService.EventLog.Records.Reverse().Take(12)
+                .Select(item => $"#{item.Sequence,-4} {SectorName(item.SectorId)}  ·  {SecurityDashboard.EventName(item.Type)}");
+            journalBody.SetLocalized(string.Join("\n", events.DefaultIfEmpty("⟦operationsConsole.no_events_yet⟧")));
         }
 
         private void TogglePause()
@@ -1850,8 +1937,7 @@ namespace TheLastWatch.Networking.Bootstrap
             if (startShift) startShift.onClick.RemoveListener(LeaveLobby);
             if (player)
             {
-                player.DeskEntered -= ShowMonitorChooser;
-                player.TryLeaveMonitor = null;
+                player.DeskEntered -= EnterDesk;
             }
             RestoreSimulation();
             if (siren) Destroy(siren);

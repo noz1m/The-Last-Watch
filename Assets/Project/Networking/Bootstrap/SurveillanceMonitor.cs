@@ -14,7 +14,7 @@ namespace TheLastWatch.Networking.Bootstrap
     /// Both desks share camera channels and have independent power switches.
     /// </summary>
     [DisallowMultipleComponent]
-    public sealed class SurveillanceMonitor : MonoBehaviour
+    public sealed partial class SurveillanceMonitor : MonoBehaviour
     {
         // Channel index -> sector, chosen by the landmark each camera mount looks at
         // (the scene's English label in brackets). Player-facing names come from OperationsUi.SectorNames.
@@ -36,16 +36,9 @@ namespace TheLastWatch.Networking.Bootstrap
             ReserveSectors.SharedBorder, ReserveSectors.ForestLake, ReserveSectors.RiverValley, null, ReserveSectors.ForestLake
         };
         private const string OverviewChannelName = "⟦operationsConsole.reserve_overview⟧";
-        private const int SelectedFeedFps = 30;
-        private const int PreviewFeedWidth = 480;
-        private const int PreviewFeedHeight = 270;
-        private const float ThumbnailWidth = 240f;
-        private static readonly Vector2 ThumbnailSize = new(ThumbnailWidth, 135f);
-        private const float ThumbnailStartX = 24f;
-        private const float ThumbnailGapX = 8f;
-        private const float MainPictureTop = 157f;
-        private const float SideThumbnailStep = 157f;
-        private const float SideThumbnailX = ThumbnailStartX + (ThumbnailWidth + ThumbnailGapX) * 4f;
+        private const int SelectedFeedFps = 20;
+        private const int PreviewFeedWidth = 320;
+        private const int PreviewFeedHeight = 180;
 
         /// <summary>CPU time of the feed camera's renders of one kind (selected HD feed or thumbnails).</summary>
         private sealed class RenderCost
@@ -122,10 +115,6 @@ namespace TheLastWatch.Networking.Bootstrap
         private RenderTexture selectedFeed;
         private bool deskActive, rightMonitorFocused;
         private RectTransform towerScreen;
-        private readonly RawImage[] channelStrip = new RawImage[5];
-        private readonly Text[] channelStripLabels = new Text[5];
-        private readonly Button[] channelStripButtons = new Button[5];
-        private readonly int[] channelStripChannels = { -1, -1, -1, -1, -1 };
         private Terrain terrain;
         private readonly Button[] halfButtons = new Button[2];
         private readonly RawImage[] panoramaViews = new RawImage[3];
@@ -192,12 +181,12 @@ namespace TheLastWatch.Networking.Bootstrap
 
             }
 
-            selectedFeed = new RenderTexture(SelectedFeedWidth, SelectedFeedHeight, 24, RenderTextureFormat.ARGB32)
+            selectedFeed = new RenderTexture(SelectedFeedWidth, SelectedFeedHeight, 16, RenderTextureFormat.ARGB32)
             {
                 name = "Selected CCTV HD",
                 filterMode = FilterMode.Bilinear,
                 wrapMode = TextureWrapMode.Clamp,
-                antiAliasing = 2
+                antiAliasing = 1
             };
             // Allocate the reusable HD target during scene setup, before the first channel change.
             selectedFeed.Create();
@@ -273,6 +262,7 @@ namespace TheLastWatch.Networking.Bootstrap
         private void LateUpdate()
         {
             feedCamera.enabled = false;
+            UpdateOsd();
             if (!deskActive || !powered) return;
             var now = Time.unscaledTimeAsDouble;
             if (!HasCameraAccess) return;
@@ -298,35 +288,32 @@ namespace TheLastWatch.Networking.Bootstrap
                 return;
             }
             if (events != null && events.Poll(now)) RefreshCaptions();
-            // At or below 30 FPS, reserve an occasional frame for overdue thumbnails.
-            bool thumbnailDue = now >= nextFeedRender + .08 && !IsTowerPanelOpen;
-            // The selected feed has a dedicated HD target. Thumbnails share the same camera.
-            if (requestedChannel < 0 && IsOpen && !thumbnailDue && now >= nextFrameTimes[ActiveChannel])
+            // Submit at most one off-screen render per frame, using a single camera.
+            if (IsOpen && gridMode && !IsTowerPanelOpen)
             {
-                RenderChannel(ActiveChannel, now);
+                // The wall: thumbnails only, one every 0.15 s, so each channel refreshes about every 1.7 s.
+                requestedChannel = -1;
+                if (now < nextFeedRender) return;
+                nextFeedRender = now + .15;
+                for (var i = 0; i < channels.Length; i++)
+                {
+                    var channel = (nextInRotation + i) % channels.Length;
+                    if (now < nextFrameTimes[channel] || Array.IndexOf(generalChannels, channel) < 0) continue;
+                    RenderChannel(channel, now);
+                    nextInRotation = (channel + 1) % channels.Length;
+                    break;
+                }
                 return;
             }
-            if (requestedChannel < 0 && now < nextFeedRender) return;
-            nextFeedRender = now + (IsOpen ? .15 : .40);
-            // Submit at most one off-screen render per frame, using a single camera.
+            // One channel full screen: only its HD feed, no thumbnails.
+            if (!IsOpen) return;
             if (requestedChannel >= 0)
             {
                 RenderChannel(requestedChannel, now);
                 requestedChannel = -1;
                 return;
             }
-            for (var i = 0; i < channels.Length; i++)
-            {
-                var channel = (nextInRotation + i) % channels.Length;
-                if (now < nextFrameTimes[channel]) continue;
-                if (IsOpen ? channel == ActiveChannel || IsTowerPanelOpen || (Array.IndexOf(previewChannels, channel) < 0 && Array.IndexOf(channelStripChannels, channel) < 0)
-                           : !channels[channel].deskImage) continue;
-                var firstThumbnail = !IsOpen && nextFrameTimes[channel] == 0;
-                RenderChannel(channel, now);
-                if (firstThumbnail) nextFeedRender = now + .07;
-                nextInRotation = (channel + 1) % channels.Length;
-                break;
-            }
+            if (now >= nextFrameTimes[ActiveChannel]) RenderChannel(ActiveChannel, now);
         }
 
         public void Close()
@@ -344,84 +331,40 @@ namespace TheLastWatch.Networking.Bootstrap
             recorder.SetParent(monitor, false);
             OperationsUi.Fill(recorder);
 
-            // A compact strip leaves the smoke column and the approach visible.
-            var header = (RectTransform)mainCaption.transform.parent;
-            header.anchorMin = new Vector2(.008f,.903f);
-            var pictureHeight = SideThumbnailStep * (previewButtons.Length - 1) + ThumbnailSize.y;
-            PlacePicture((RectTransform)recorder.Find("Selected feed"), ThumbnailStartX, MainPictureTop,
-                new Vector2(SideThumbnailX - ThumbnailStartX - ThumbnailGapX, pictureHeight));
-            for (var i = 0; i < previewButtons.Length; i++)
-            {
-                PlacePicture((RectTransform)previewButtons[i].transform, SideThumbnailX,
-                    MainPictureTop + SideThumbnailStep * i, ThumbnailSize);
-            }
-
-            var sideMatte = (RectTransform)previews[0].transform.parent;
-            for (var i = 0; i < channelStrip.Length; i++)
-            {
-                var slot = i;
-                var tile = OperationsUi.Panel(recorder, $"Camera strip {i + 1}", Vector2.up,
-                    new Vector2(ThumbnailStartX + (ThumbnailSize.x + ThumbnailGapX) * i, -14), ThumbnailSize);
-                var matte = OperationsUi.Rect(tile, "Video matte", Vector2.zero, Vector2.zero, Vector2.zero);
-                matte.anchorMin = sideMatte.anchorMin;
-                matte.anchorMax = sideMatte.anchorMax;
-                var background = matte.gameObject.AddComponent<Image>();
-                background.color = Color.black;
-                background.raycastTarget = false;
-                var image = OperationsUi.Rect(matte, "Video", Vector2.zero, Vector2.zero, Vector2.zero);
-                OperationsUi.Fill(image);
-                var aspect = image.gameObject.AddComponent<AspectRatioFitter>();
-                aspect.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
-                aspect.aspectRatio = ThumbnailSize.x / ThumbnailSize.y;
-                channelStrip[i] = image.gameObject.AddComponent<RawImage>();
-                channelStrip[i].raycastTarget = false;
-                channelStrip[i].material = previews[0].material;
-                var caption = OperationsUi.Rect(tile, "Caption", Vector2.zero, Vector2.zero, Vector2.zero);
-                caption.anchorMax = Vector2.right;
-                caption.sizeDelta = new Vector2(0, 23);
-                caption.gameObject.AddComponent<Image>().color = new Color32(7, 13, 19, 225);
-                caption.GetComponent<Image>().raycastTarget = false;
-                channelStripLabels[i] = OperationsUi.Label(caption, "", new Rect(7, 0, 224, 23), 14, OperationsUi.Ink);
-                var button = tile.gameObject.AddComponent<Button>();
-                button.targetGraphic = tile.GetComponent<Image>();
-                button.transition = Selectable.Transition.None;
-                button.targetGraphic.raycastTarget = true;
-                button.onClick.AddListener(() => SelectChannel(channelStripChannels[slot]));
-                channelStripButtons[i] = button;
-            }
-
             var footer = (RectTransform)recorder.Find("Recorder controls");
             footer.anchorMin = new Vector2(.035f, .012f);
-            footer.anchorMax = new Vector2(.685f, .083f);
+            footer.anchorMax = new Vector2(.965f, .083f);
             var instructions = footer.Find("Instructions")?.GetComponent<Text>();
-            if (instructions) instructions.SetLocalized("⟦surveillanceMonitor.e_back_to_monitors⟧");
+            if (instructions)
+            {
+                // The first monitor's key legend, in place of the old "E · back to monitors" line. The recorder
+                // footer only fits two keys beside its buttons; Esc works here the same as on the first monitor.
+                instructions.gameObject.SetActive(false);
+                if (!footer.Find("Monitor keys"))
+                    OperationsUi.KeyHints(footer, "Monitor keys", new Vector2(0, .5f), new Vector2(Spacing.L, 0),
+                        OperationsUi.DeskKeys.Take(2).ToArray(), OperationsUi.Muted, gap: Spacing.L);
+            }
             OperationsUi.Caption(nextButton, "⟦surveillanceMonitor.next⟧");
             OperationsUi.Caption(closeButton, "⟦surveillanceMonitor.tower_panorama⟧");
-            PositionFooterButton(nextButton, -194, 112);
+            PositionFooterButton(nextButton, -192, 110);
             PositionFooterButton(closeButton, -10, 174);
             thermalButton = OperationsUi.Button(footer, "⟦surveillanceMonitor.thermal⟧", new Rect(0, 0, 136, 40), ToggleThermalMode);
             thermalButton.gameObject.name = "Thermal CCTV-Button";
             var thermalRect = (RectTransform)thermalButton.transform;
             thermalRect.anchorMin = thermalRect.anchorMax = thermalRect.pivot = Vector2.one;
-            PositionFooterButton(thermalButton, -314, 136);
+            PositionFooterButton(thermalButton, -586, 136);
             focusButton = OperationsUi.Button(footer, "⟦surveillanceEvents.overview⟧", new Rect(0, 0, 148, 40), CycleFocus);
             focusButton.name = "CCTV incident focus";
             var focusRect = (RectTransform)focusButton.transform;
             focusRect.anchorMin = focusRect.anchorMax = focusRect.pivot = Vector2.one;
-            PositionFooterButton(focusButton, -460, 148);
+            PositionFooterButton(focusButton, -730, 148);
             OperationsUi.Style(focusButton, true);
             focusButton.gameObject.SetActive(false);
             RefreshThermalVisuals();
+            BuildWall(recorder, footer);
 
             BuildTowerScreen(monitor);
             ShowReserveScreen();
-        }
-
-        private static void PlacePicture(RectTransform rect, float x, float y, Vector2 size)
-        {
-            rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.up;
-            rect.anchoredPosition = new Vector2(x, -y);
-            rect.sizeDelta = size;
         }
 
         private static void PositionFooterButton(Button button, float x, float width)
@@ -471,6 +414,8 @@ namespace TheLastWatch.Networking.Bootstrap
             if (rightMonitorFocused == focused) return;
             rightMonitorFocused = focused;
             if (!focused) StopFeed();
+            else gridMode = true;
+            ApplyWallMode();
             towerHalf = 0;
             ShowReserveScreen();
         }
@@ -620,6 +565,8 @@ namespace TheLastWatch.Networking.Bootstrap
 
         internal void PreviewChannel(int channel)
         {
+            gridMode = false;
+            ApplyWallMode();
             if (feedPanel.activeInHierarchy && !(towerScreen && towerScreen.gameObject.activeSelf)) SelectChannel(channel);
             else ShowReserveScreen(channel);
         }
@@ -697,23 +644,6 @@ namespace TheLastWatch.Networking.Bootstrap
                 previews[slot].texture = powered && feedRendered[previewChannel] ? feeds[previewChannel] : null;
                 previews[slot].color = feedRendered[previewChannel] ? Color.white : OperationsUi.Surface;
             }
-            var offset = 1;
-            for (var slot = 0; slot < channelStrip.Length && channelStrip[slot]; slot++)
-            {
-                var preview = -1;
-                while (offset < generalChannels.Length)
-                {
-                    var candidate = generalChannels[(selectedIndex + offset++) % generalChannels.Length];
-                    if (Array.IndexOf(previewChannels, candidate) >= 0) continue;
-                    preview = candidate;
-                    break;
-                }
-                channelStripChannels[slot] = preview;
-                channelStripButtons[slot].gameObject.SetActive(preview >= 0);
-                channelStripButtons[slot].interactable = powered;
-                channelStrip[slot].texture = powered && preview >= 0 && feedRendered[preview] ? feeds[preview] : null;
-                channelStrip[slot].color = powered && preview >= 0 && feedRendered[preview] ? Color.white : OperationsUi.Surface;
-            }
             RefreshCaptions();
         }
 
@@ -746,15 +676,14 @@ namespace TheLastWatch.Networking.Bootstrap
             }
             bool alert = Alert(ActiveChannel);
             mainCaption.color = alert ? AlertInk : OperationsUi.Ink;
-            mainCaption.SetLocalized(ChannelTitle(ActiveChannel, selectedFeedChannel == ActiveChannel || feedRendered[ActiveChannel])
+            mainCaption.SetLocalized($"⟦surveillanceMonitor.osd_cam¦{ActiveChannel + 1:00}⟧   {ChannelName(ActiveChannel)}"
                 + (alert ? $"    /    {events.Title(ActiveChannel)}   ·   {events.Detail(ActiveChannel)}" : ""));
+            RefreshWall();
             if (focusButton)
             {
-                focusButton.gameObject.SetActive(alert);
+                focusButton.gameObject.SetActive(alert && !gridMode);
                 if (alert) OperationsUi.Caption(focusButton, events.ActionLabel(ActiveChannel));
             }
-            for (var slot = 0; slot < channelStrip.Length && channelStripLabels[slot]; slot++)
-                ThumbnailCaption(channelStripLabels[slot],channelStripChannels[slot]);
             for (var slot = 0; slot < previews.Length; slot++)
                 ThumbnailCaption(previewCaptions[slot],previewChannels[slot]);
         }
@@ -792,7 +721,6 @@ namespace TheLastWatch.Networking.Bootstrap
             ClearImage(mainImage);
             ClearImage(towerImage);
             foreach (var preview in previews) ClearImage(preview);
-            foreach (var preview in channelStrip) ClearImage(preview);
         }
 
         private void TogglePower()
@@ -837,7 +765,7 @@ namespace TheLastWatch.Networking.Bootstrap
         {
             var mount = channels[channel].mount;
             if (!mount) return;
-            var full = IsOpen && channel == ActiveChannel;
+            var full = IsOpen && !(gridMode && !IsTowerPanelOpen) && channel == ActiveChannel;
             feedCamera.transform.SetPositionAndRotation(mount.position, mount.rotation);
             feedCamera.fieldOfView = channels[channel].fieldOfView > 0f ? channels[channel].fieldOfView : defaultFieldOfView;
             feedCamera.farClipPlane = channels[channel].farClip > 0f ? channels[channel].farClip : standardFarClip;
@@ -845,7 +773,7 @@ namespace TheLastWatch.Networking.Bootstrap
             feedCamera.targetTexture = full ? selectedFeed : feeds[channel];
             feedCamera.aspect = 16f / 9f;
             feedCamera.enabled = true;
-            nextFrameTimes[channel] = now + (full ? 1d / SelectedFeedFps : .75);
+            nextFrameTimes[channel] = now + (full ? 1d / SelectedFeedFps : 1.5);
             if (full)
             {
                 if (selectedFeedChannel == channel) return;
@@ -859,18 +787,13 @@ namespace TheLastWatch.Networking.Bootstrap
             {
                 feedRendered[channel] = true;
                 if (!IsOpen) return;
+                RefreshWall();
                 for (var slot = 0; slot < previews.Length; slot++)
                 {
                     if (previewChannels[slot] != channel) continue;
                     previews[slot].texture = feeds[channel];
                     previews[slot].color = Color.white;
                     ThumbnailCaption(previewCaptions[slot],channel);
-                }
-                for (var slot = 0; slot < channelStrip.Length && channelStrip[slot]; slot++)
-                {
-                    if (channelStripChannels[slot] != channel) continue;
-                    channelStrip[slot].texture = feeds[channel];
-                    channelStrip[slot].color = Color.white;
                 }
             }
         }

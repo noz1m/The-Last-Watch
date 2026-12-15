@@ -13,7 +13,8 @@ namespace TheLastWatch.Networking.Bootstrap
             DeskTransceiver = 1,
             MessageReceiver = 2,
             Binoculars = 3,
-            StatusPanel = 4
+            StatusPanel = 4,
+            PowerPanel = 5
         }
 
         [SerializeField] private DeviceType device;
@@ -25,6 +26,9 @@ namespace TheLastWatch.Networking.Bootstrap
         internal Vector3 Center => transform.TransformPoint(trigger.center);
 
         private void Awake() => trigger = GetComponent<BoxCollider>();
+
+        /// <summary>Sets the device of a zone built at runtime (scene zones are configured in the inspector).</summary>
+        internal void Configure(DeviceType type) => device = type;
 
         private void Reset() => GetComponent<BoxCollider>().isTrigger = true;
 

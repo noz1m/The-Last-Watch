@@ -6,7 +6,7 @@ namespace TheLastWatch.Networking.Bootstrap
 {
     [RequireComponent(typeof(CharacterController))]
     [DisallowMultipleComponent]
-    public sealed class TowerPlayerController : MonoBehaviour
+    public sealed partial class TowerPlayerController : MonoBehaviour
     {
         [SerializeField] private Camera playerCamera;
         [SerializeField] private ObservationCameraController observation;
@@ -56,9 +56,7 @@ namespace TheLastWatch.Networking.Bootstrap
         public bool IsInterfaceOpen { get; set; }
         public bool IsWalking { get; private set; }
         internal event System.Action DeskEntered;
-        internal System.Func<bool> TryLeaveMonitor { private get; set; }
         internal bool HasLeftDesk { get; private set; }
-        internal RectTransform WalkingActions { private get; set; }
         private bool hasUsedDesk;
         internal bool FlashlightOn => flashlightOn;
         public bool IsThirdPerson { get; private set; }
@@ -68,6 +66,7 @@ namespace TheLastWatch.Networking.Bootstrap
 
         internal void MoveToTower(Transform tower, bool keepWalking = false)
         {
+            CancelPowerSwitch();
             ExitBinoculars();
             deskPosition = tower.Find("Desk interaction point");
             CacheTowerInteractions(tower);
@@ -93,9 +92,12 @@ namespace TheLastWatch.Networking.Bootstrap
             interactionZones = tower.GetComponentsInChildren<TowerInteractionZone>(true);
         }
 
+        /// <summary>Re-reads the current tower's interaction zones (after devices were added to it at runtime).</summary>
+        internal void RefreshInteractions() => CacheTowerInteractions(deskPosition.parent);
+
         internal TowerInteractionZone NearbyInteraction()
         {
-            if (!IsWalking || IsUsingBinoculars || IsInterfaceOpen) return null;
+            if (!IsWalking || IsUsingBinoculars || IsInterfaceOpen || IsOperatingSwitch) return null;
             return FindNearbyInteraction();
         }
 
@@ -135,6 +137,7 @@ namespace TheLastWatch.Networking.Bootstrap
 
         private void OnDisable()
         {
+            CancelPowerSwitch();
             ExitBinoculars();
             if (IsWalking) SetCursorCaptured(false);
         }
@@ -167,7 +170,7 @@ namespace TheLastWatch.Networking.Bootstrap
 
         public bool TryUseDesk()
         {
-            if (!IsWalking || IsUsingBinoculars || !IsNearDesk()) return false;
+            if (!IsWalking || IsUsingBinoculars || IsOperatingSwitch || !IsNearDesk()) return false;
 
             IsWalking = false;
             hasUsedDesk = true;
@@ -192,7 +195,7 @@ namespace TheLastWatch.Networking.Bootstrap
 
         public void TogglePerspective()
         {
-            if (!IsWalking || IsUsingBinoculars) return;
+            if (!IsWalking || IsUsingBinoculars || IsOperatingSwitch) return;
             IsThirdPerson = !IsThirdPerson;
             cameraDistance = 0f;
             if (dispatchers != null) dispatchers.RefreshModels();
@@ -211,7 +214,14 @@ namespace TheLastWatch.Networking.Bootstrap
             if (IsInterfaceOpen || keys?.escapeKey.wasPressedThisFrame == true) return;
             if (!IsWalking)
             {
-                if (keys?.eKey.wasPressedThisFrame == true && TryLeaveMonitor?.Invoke() != true) BeginWalking();
+                // E always stands up; Esc is "back" inside the monitors (OperationsConsole).
+                if (keys?.eKey.wasPressedThisFrame == true) BeginWalking();
+                return;
+            }
+            if (IsOperatingSwitch)
+            {
+                // The throw owns body, view and hands until the hand lets go; mouse and keys wait.
+                AdvancePowerSwitch(Time.deltaTime);
                 return;
             }
 
@@ -228,9 +238,7 @@ namespace TheLastWatch.Networking.Bootstrap
             if (keys?.vKey.wasPressedThisFrame == true) TogglePerspective();
             var mouse = Mouse.current;
             var captured = Cursor.lockState == CursorLockMode.Locked;
-            if (!captured && mouse != null && mouse.leftButton.wasPressedThisFrame &&
-                (!WalkingActions || !WalkingActions.gameObject.activeInHierarchy ||
-                 !RectTransformUtility.RectangleContainsScreenPoint(WalkingActions, mouse.position.ReadValue())))
+            if (!captured && mouse != null && mouse.leftButton.wasPressedThisFrame)
             {
                 SetCursorCaptured(true);
                 captured = true;
@@ -259,6 +267,7 @@ namespace TheLastWatch.Networking.Bootstrap
         {
             if (IsWalking && !IsInterfaceOpen) PositionCamera(Time.unscaledDeltaTime);
             UpdateFlashlightView(IsInterfaceOpen ? 0f : Time.deltaTime);
+            UpdateSwitchHandView();
         }
 
         public void Move(Vector2 input, float elapsed, bool sprint = false)

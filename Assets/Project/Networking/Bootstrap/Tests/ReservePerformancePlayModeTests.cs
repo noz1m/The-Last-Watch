@@ -225,10 +225,10 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 Assert.That(GameObject.Find("Desk operations"), Is.Null, "The monitor must stay idle until approached and activated.");
                 Assert.That(player.TryUseDesk(), Is.True);
                 yield return null;
-                CompositionRootPlayModeTests.ClickDeskDisplay(false);
+                CompositionRootPlayModeTests.FocusDeskMonitor(false);
                 yield return null;
                 var panel = GameObject.Find("Desk operations");
-                Assert.That(GameObject.Find("Desk interaction prompt"), Is.Not.Null);
+                Assert.That(GameObject.Find("Desk interaction prompt"), Is.Null, "a focused monitor has its own stand-up control");
                 var screen = (RectTransform)panel.GetComponentInParent<Canvas>().transform;
                 var corners = new Vector3[4];
                 screen.GetWorldCorners(corners);
@@ -246,9 +246,7 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 Assert.That(previewLabel.text, Does.Contain("05").And.Contain(LocalizationManager.T("operationsUi.ranger_base")));
                 var legacyCanvas = GameObject.Find("Observation-Canvas").GetComponent<Canvas>();
                 Assert.That(legacyCanvas.enabled, Is.False);
-                panel.transform.Find("Управление сеансом/Выбор монитора").GetComponent<Button>().onClick.Invoke();
-                yield return null;
-                CompositionRootPlayModeTests.ClickDeskDisplay(true);
+                CompositionRootPlayModeTests.FocusDeskMonitor(true);
                 Assert.That(monitor.IsOpen, Is.True);
                 var feed = GameObject.Find("CCTV-Image").GetComponent<RawImage>();
                 Assert.That(feed.GetComponentInParent<Canvas>().renderMode, Is.EqualTo(RenderMode.WorldSpace));

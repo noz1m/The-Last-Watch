@@ -36,7 +36,7 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 {
                     Find("language." + code).onClick.Invoke();
                     Assert.AreEqual(code, PlayerPrefs.GetString(pref));
-                    Assert.AreEqual(code == "ru" ? "НАСТРОЙКИ" : "SETTINGS", settings.GetComponentInChildren<Text>().text);
+                    Assert.AreEqual(code == "ru" ? "Настройки" : "Settings", settings.GetComponentInChildren<Text>().text);
                     Assert.AreEqual(code == "ru" ? "Вызовы (3)" : "Calls (3)",
                         LocalizationManager.Resolve("⟦situationPanelController.calls¦3⟧"));
                     yield return null;
@@ -48,7 +48,7 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                     }
                 }
                 Find("operationsConsole.close").onClick.Invoke();
-                Find("operationsConsole.quick_play").onClick.Invoke();
+                Find("lobby.start_shift").onClick.Invoke();
                 yield return null;
                 Assert.That(Object.FindAnyObjectByType<GameCompositionRoot>().Session.State,
                     Is.EqualTo(Core.Domain.GameSessionState.Running));
@@ -59,10 +59,10 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 var right = GameObject.Find("Desk surveillance controls").transform;
                 var map = surface.Find("Left tactical display");
                 var monitor = Object.FindAnyObjectByType<SurveillanceMonitor>();
-                Assert.IsTrue(map.gameObject.activeInHierarchy);
+                Assert.IsFalse(map.gameObject.activeInHierarchy, "sitting down opens the home screen, not the map");
                 Assert.IsFalse(monitor.IsOpen);
                 Assert.IsNull(right.GetComponentInChildren<SecurityMapGraphic>(true));
-                CompositionRootPlayModeTests.ClickDeskDisplay(false, stayOnMap: true);
+                CompositionRootPlayModeTests.FocusDeskMonitor(false, stayOnMap: true);
                 yield return null;
                 Canvas.ForceUpdateCanvases();
                 Assert.IsTrue(map.gameObject.activeInHierarchy);
@@ -121,9 +121,7 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 ByCaption("⟦map.console⟧").onClick.Invoke();
                 Assert.IsFalse(map.gameObject.activeSelf);
                 yield return null;
-                Find("operationsConsole.monitor_selection").onClick.Invoke();
-                yield return null;
-                CompositionRootPlayModeTests.ClickDeskDisplay(true);
+                CompositionRootPlayModeTests.FocusDeskMonitor(true);
                 yield return null;
                 Assert.IsTrue(monitor.IsOpen);
                 Assert.IsTrue(map.gameObject.activeInHierarchy);
@@ -131,7 +129,7 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 Assert.IsTrue(stations.TrySwitch(Core.Domain.TowerId.South));
                 yield return new WaitForSecondsRealtime(.25f);
                 Assert.IsFalse(monitor.IsOpen);
-                Assert.IsTrue(map.gameObject.activeInHierarchy);
+                Assert.IsFalse(map.gameObject.activeInHierarchy, "after a post change the desk opens its home screen");
                 // Tower B also contains an inactive prefab grid. Only the shared live grid is visible.
                 var wall = GameObject.Find("Desk feeds").transform;
                 Assert.AreSame(right.parent, wall.parent);
@@ -139,7 +137,7 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 Assert.Less(surface.localPosition.x, 0);
                 Assert.AreEqual(4, wall.GetComponentsInChildren<RawImage>()
                     .Count(image => image.enabled && image.texture is RenderTexture));
-                CompositionRootPlayModeTests.ClickDeskDisplay(true);
+                CompositionRootPlayModeTests.FocusDeskMonitor(true);
                 yield return null;
                 Assert.IsTrue(monitor.IsOpen);
             }

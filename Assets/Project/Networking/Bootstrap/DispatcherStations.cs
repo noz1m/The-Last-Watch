@@ -21,6 +21,7 @@ namespace TheLastWatch.Networking.Bootstrap
         private static readonly int Jump = Animator.StringToHash("Jump");
         private static readonly int Grounded = Animator.StringToHash("Grounded");
         private DispatcherFlashlightPose northFlashlight, southFlashlight;
+        private DispatcherSwitchPose northSwitch, southSwitch;
         private static readonly int Seated = Animator.StringToHash("Seated");
         private bool partnerWasActive;
         private Vector3 lastPartnerPosition;
@@ -36,6 +37,8 @@ namespace TheLastWatch.Networking.Bootstrap
         {
             northFlashlight = northModel.gameObject.AddComponent<DispatcherFlashlightPose>();
             southFlashlight = southModel.gameObject.AddComponent<DispatcherFlashlightPose>();
+            northSwitch = northModel.gameObject.AddComponent<DispatcherSwitchPose>();
+            southSwitch = southModel.gameObject.AddComponent<DispatcherSwitchPose>();
             RefreshModels();
         }
 
@@ -51,6 +54,15 @@ namespace TheLastWatch.Networking.Bootstrap
             pose.UpdateHold(holding, aim, elapsed);
             return pose.LightOrigin;
         }
+
+        /// <summary>Pins the walking dispatcher's left hand to the emergency switch grip (third person).</summary>
+        internal void UpdateSwitchPose(float weight, Vector3 grip, Vector3 barAxis, Vector3 lookAt)
+        {
+            var pose = ActiveTower == TowerId.North ? northSwitch : southSwitch;
+            if (pose) pose.Set(weight, grip, barAxis, lookAt);
+        }
+
+        internal DispatcherSwitchPose ActiveSwitchPose => ActiveTower == TowerId.North ? northSwitch : southSwitch;
 
         private void LateUpdate()
         {
@@ -101,6 +113,8 @@ namespace TheLastWatch.Networking.Bootstrap
             OtherModel.SetBool(Seated, false);
             northFlashlight?.ResetHold();
             southFlashlight?.ResetHold();
+            northSwitch?.ResetHold();
+            southSwitch?.ResetHold();
             var activeStand = ActiveTower == TowerId.North ? northStand : southStand;
             var chair = ActiveTowerTransform.Find("Dispatch furnishings/Dispatch chair");
             Attach(ActiveModel, player.IsWalking ? player.transform : chair ? chair : activeStand);
@@ -117,7 +131,7 @@ namespace TheLastWatch.Networking.Bootstrap
         {
             if (!ActiveModel.isActiveAndEnabled) return;
             ActiveModel.SetBool(Grounded, player.IsGrounded);
-            Animate(ActiveModel, planarMovement, sprint, elapsed, player.FlashlightOn ? player.transform.forward : null);
+            Animate(ActiveModel, planarMovement, sprint, elapsed, player.FlashlightOn || player.IsOperatingSwitch ? player.transform.forward : null);
         }
 
         private static void Attach(Animator model, Transform anchor)

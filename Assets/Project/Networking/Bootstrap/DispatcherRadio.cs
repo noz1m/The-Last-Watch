@@ -15,6 +15,12 @@ namespace TheLastWatch.Networking.Bootstrap
         private string latest = "⟦dispatcherRadio.channel_ready⟧";
         private string outgoing;
         public string LatestMessage => latest;
+        /// <summary>Who spoke last ("" for channel status lines such as "busy").</summary>
+        public string LatestFrom { get; private set; } = "";
+        /// <summary>What was said, without the sender prefix.</summary>
+        public string LatestBody { get; private set; } = "⟦dispatcherRadio.channel_ready⟧";
+        /// <summary>Grows by one with every new line on the channel, so a HUD can tell a new message from a repeat.</summary>
+        public int MessageSerial { get; private set; }
         public float Volume { get; set; } = .7f;
         internal bool UsesOperationsHud { get; set; }
         private AudioSource toneSource;
@@ -53,13 +59,13 @@ namespace TheLastWatch.Networking.Bootstrap
             {
                 if (!coop.SendRadio(code))
                 {
-                    latest = coop.Connected ? "⟦dispatcherRadio.channel_busy_try_again_shortly⟧" : "⟦dispatcherRadio.waiting_for_second_post⟧";
+                    Post("", coop.Connected ? "⟦dispatcherRadio.channel_busy_try_again_shortly⟧" : "⟦dispatcherRadio.waiting_for_second_post⟧");
                     return false;
                 }
             }
             else
             {
-                latest = Partner + " • " + (code == 1 ? Situation() : Replies[code]);
+                Post(Partner, code == 1 ? Situation() : Replies[code]);
                 PlayReceiveTone();
             }
             outgoing = "⟦dispatcherRadio.you⟧" + Calls[code];
@@ -69,10 +75,25 @@ namespace TheLastWatch.Networking.Bootstrap
         internal bool Receive(int code)
         {
             if (code < 0 || code >= Calls.Length) return false;
-            latest = Partner + " • " + Calls[code];
+            Post(Partner, Calls[code]);
             open = true;
             PlayReceiveTone();
             return true;
+        }
+
+        /// <summary>A line from the other post that the shift's story puts on the air (with the receive tone).</summary>
+        internal void Announce(string body)
+        {
+            Post(Partner, body);
+            PlayReceiveTone();
+        }
+
+        private void Post(string from, string body)
+        {
+            LatestFrom = from;
+            LatestBody = body;
+            latest = from.Length == 0 ? body : from + " • " + body;
+            MessageSerial++;
         }
 
         private string Partner => stations.ActiveTower == TowerId.North ? "⟦dispatcherRadio.tower_b⟧" : "⟦dispatcherRadio.tower_a⟧";

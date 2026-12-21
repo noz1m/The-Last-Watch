@@ -53,3 +53,33 @@ Assets/InitTestScene*.unity
 Assets/InitTestScene*.unity.meta
 crashlytics-build.properties
 sysinfo.txt
+
+# macOS, local caches and build output
+._*
+.Spotlight-V100/
+.Trashes/
+node_modules/
+dist/
+.cache/
+*.log
+*.bak
+*.swp
+*.tmp.meta
+/production/session-logs/
+/production/session-state/active.md
+
+# Local settings and signing credentials
+.env
+.env.*
+!.env.example
+!.env.sample
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+*.jks
+id_rsa
+id_ed25519
+.npmrc
+.netrc

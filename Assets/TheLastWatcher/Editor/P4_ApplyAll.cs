@@ -20,7 +20,7 @@ namespace TheLastWatcher.MapGen
     /// </summary>
     public static class P4_ApplyAll
     {
-        private const string BuildPath = "/Users/nozim/Desktop/The Last Watch.app";
+        private static string BuildPath => global::TheLastWatcher.MapGen.AutonomousBuildMac.DesktopPath;
         private const string ScenePath = "Assets/Scenes/LastWatchPrototype.unity";
 
         [MenuItem("Tools/The Last Watch/P4 — Apply ALL (Forest + Desks + Quality)")]

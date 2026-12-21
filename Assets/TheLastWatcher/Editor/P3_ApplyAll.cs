@@ -9,7 +9,7 @@ namespace TheLastWatch.Editor
     /// </summary>
     public static class P3_ApplyAll
     {
-        private const string BuildPath = "/Users/nozim/Desktop/The Last Watch.app";
+        private static string BuildPath => global::TheLastWatcher.MapGen.AutonomousBuildMac.DesktopPath;
 
         [MenuItem("Tools/The Last Watch/P3 — Apply ALL")]
         public static void Apply()

@@ -7,7 +7,7 @@ namespace TheLastWatcher.MapGen
 {
     public static class P6_ApplyAll
     {
-        private const string BuildPath = "/Users/nozim/Desktop/The Last Watch.app";
+        private static string BuildPath => global::TheLastWatcher.MapGen.AutonomousBuildMac.DesktopPath;
         private const string ScenePath = "Assets/Scenes/LastWatchPrototype.unity";
 
         [MenuItem("Tools/The Last Watch/P6 — Apply ALL (Wiring + Audio)")]

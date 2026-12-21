@@ -3,7 +3,7 @@
 **Дата:** 2026-12-11
 **Движок:** Unity 6000.6.9f1 (URP, Metal)
 **Главная сцена:** `Assets/Scenes/LastWatchPrototype.unity`
-**Сборка macOS:** `/Users/nozim/Desktop/The Last Watch.app` (staging: `Builds/macOS/The Last Watch.app`, 511.2 МБ, 0 ошибок)
+**Сборка macOS:** `~/Desktop/The Last Watch.app` (staging: `Builds/macOS/The Last Watch.app`, 511.2 МБ, 0 ошибок)
 
 ---
 
@@ -55,7 +55,7 @@
 - **PlayMode тесты (`test-results/playmode-latest.xml`):** ✅ **18 / 18 пройдено** (0 ошибок, 0 пропущено), включая ранее падавший `TD-002` (`DispatchersSwitchTowersAndAnimateActualMovement`), тесты кооператива, погоды, тумана, аудио, фауны и производительности.
 - **Сборка macOS (`Assets/TheLastWatcher/Editor/AutonomousBuildMac.cs`):**
   - Staging-сборка: `Builds/macOS/The Last Watch.app` — ✅ **Succeeded** (511.2 МБ, 0 ошибок).
-  - Безопасное обновление на рабочем столе (с резервной копией до проверки): ✅ `/Users/nozim/Desktop/The Last Watch.app`.
+  - Безопасное обновление на рабочем столе (с резервной копией до проверки): ✅ `~/Desktop/The Last Watch.app`.
 
 ---
 

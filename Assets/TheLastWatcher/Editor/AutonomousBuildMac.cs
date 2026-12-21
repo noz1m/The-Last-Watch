@@ -13,8 +13,9 @@ namespace TheLastWatcher.MapGen
         private const string StartupPath = "Assets/Scenes/ReserveStartup.unity";
         private const string ScenePath = "Assets/Scenes/LastWatchPrototype.unity";
         private const string StagingPath = "Builds/macOS/The Last Watch.app";
-        private const string DesktopPath = "/Users/nozim/Desktop/The Last Watch.app";
-        private const string BackupPath = "/Users/nozim/Desktop/The Last Watch.app.bak";
+        internal static readonly string DesktopPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "The Last Watch.app");
+        private static readonly string BackupPath = DesktopPath + ".bak";
 
         [MenuItem("Tools/The Last Watch/Build macOS (Staging + Safe Desktop Deploy)")]
         public static void BuildAndDeploy() => Build(true);

@@ -9,7 +9,7 @@ namespace TheLastWatch.Editor
     /// </summary>
     public static class P2_ApplyAll
     {
-        private const string BuildPath = "/Users/nozim/Desktop/The Last Watch.app";
+        private static string BuildPath => global::TheLastWatcher.MapGen.AutonomousBuildMac.DesktopPath;
 
         [MenuItem("Tools/The Last Watch/P2 — Apply ALL")]
         public static void Apply()

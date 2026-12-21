@@ -18,6 +18,7 @@ Shader "The Last Watch/Painted Needles"
         HLSLINCLUDE
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
+        #include "CanopyLighting.hlsl"
         TEXTURE2D(_BaseMap);
         SAMPLER(sampler_BaseMap);
         CBUFFER_START(UnityPerMaterial)
@@ -93,6 +94,7 @@ Shader "The Last Watch/Painted Needles"
                 float2 uv : TEXCOORD2;
                 half fog : TEXCOORD3;
                 half shade : TEXCOORD4;
+                half4 canopy : TEXCOORD5;
             };
 
             Varyings Vert(Attributes input)
@@ -109,6 +111,8 @@ Shader "The Last Watch/Painted Needles"
                 half sides = abs(input.uv.x * 2 - 1);
                 half sprigShade = lerp(.72, .99, branch) * lerp(1, .885, sides);
                 output.shade = lerp(1, sprigShade, _VertexShading);
+                float range = distance(output.world, _WorldSpaceCameraPos);
+                output.canopy = half4(CanopyRadiance(), .14h + .66h * smoothstep(95, 330, range));
                 output.fog = ComputeFogFactor(output.position.z);
                 return output;
             }
@@ -123,7 +127,8 @@ Shader "The Last Watch/Painted Needles"
                 half3 ambient = max(SampleSH(normal), SampleSH(half3(0, 1, 0)) * .46);
                 half3 daylight = sun.color * (direct + transmission) * sun.shadowAttenuation;
                 half3 painted = needles.rgb * _BaseColor.rgb * (ambient * .91 + daylight);
-                return half4(MixFog(input.shade * painted, input.fog), 1);
+                half3 crown = lerp(painted, input.canopy.rgb, input.canopy.a);
+                return half4(MixFog(input.shade * crown, input.fog), 1);
             }
             ENDHLSL
         }

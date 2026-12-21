@@ -47,6 +47,25 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 var panel = power.PanelOf(TowerId.North);
                 Assert.IsNotNull(panel, "panel installed in tower A");
                 Assert.IsNotNull(power.PanelOf(TowerId.South), "and in tower B");
+                foreach (var tower in new[] { TowerId.South, TowerId.North })
+                {
+                    // The view optimizer deliberately culls a remote tower outside the frustum.
+                    Assert.IsTrue(stations.TrySwitch(tower));
+                    yield return new WaitForSecondsRealtime(.4f);
+                    yield return null;
+                    var lamps = power.PanelOf(tower).MainLights.Where(entry => entry.Light.name == "Pendant warm pool").ToArray();
+                    Assert.AreEqual(4, lamps.Length);
+                    foreach (var a in lamps)
+                        foreach (var b in lamps)
+                            if (a.Light != b.Light)
+                                Assert.Greater(Vector3.Distance(a.Light.transform.position, b.Light.transform.position), 3.8f);
+                    foreach (var entry in lamps)
+                    {
+                        Assert.IsTrue(entry.Light.isActiveAndEnabled && entry.Light.intensity > 0);
+                        var glass = entry.Light.transform.parent.Find("Pendant diffuser").GetComponent<Renderer>();
+                        Assert.IsTrue(glass.enabled && glass.sharedMaterial.IsKeywordEnabled("_EMISSION"));
+                    }
+                }
                 Assert.That(panel.MainLights.Count, Is.GreaterThanOrEqualTo(3), "pendants, bounce and desk lamp are the main lights");
                 Assert.IsTrue(panel.MainLights.All(entry => entry.Light.intensity > 0f), "lit before the outage");
                 Assert.IsTrue(panel.EmergencyLights.All(entry => !entry.Light.enabled));

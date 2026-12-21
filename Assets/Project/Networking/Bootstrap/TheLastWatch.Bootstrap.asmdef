@@ -6,6 +6,7 @@
         "TheLastWatch.Core.Application",
         "TheLastWatch.Core.Infrastructure",
         "Unity.InputSystem",
+        "IngameDebugConsole.Runtime",
         "Unity.RenderPipelines.Core.Runtime",
         "Unity.RenderPipelines.Universal.Runtime"
     ],

@@ -37,6 +37,7 @@ namespace TheLastWatch.Networking.Bootstrap
             for (int i=0;i<voices.Length;i++)
             {
                 var source = new GameObject("Wildlife voice").AddComponent<AudioSource>();
+                WatchAudio.Route(source, Bus.Ambient);
                 source.transform.SetParent(transform,false);
                 source.playOnAwake = false;
                 source.spatialBlend = 1;

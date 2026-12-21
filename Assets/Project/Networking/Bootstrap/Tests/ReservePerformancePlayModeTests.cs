@@ -227,6 +227,9 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 yield return null;
                 CompositionRootPlayModeTests.FocusDeskMonitor(false);
                 yield return null;
+                var focusDeadline = Time.realtimeSinceStartup + 2f;
+                while (GameObject.Find("Desk interaction prompt") && Time.realtimeSinceStartup < focusDeadline)
+                    yield return null;
                 var panel = GameObject.Find("Desk operations");
                 Assert.That(GameObject.Find("Desk interaction prompt"), Is.Null, "a focused monitor has its own stand-up control");
                 var screen = (RectTransform)panel.GetComponentInParent<Canvas>().transform;
@@ -241,22 +244,24 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 Assert.That(panel.GetComponentInParent<Canvas>().renderMode, Is.EqualTo(RenderMode.WorldSpace));
                 Assert.That(panel.transform.GetComponentInParent<Canvas>().transform.parent.name, Is.EqualTo("Watch-Terminal"));
                 var monitor = Object.FindAnyObjectByType<SurveillanceMonitor>();
-                Assert.That(monitor.ChannelCount, Is.EqualTo(11));
+                Assert.That(monitor.ChannelCount, Is.EqualTo(24));
                 var previewLabel = GameObject.Find("Desk feeds").transform.Find("SOUTH POST/Channel strip/Channel").GetComponent<Text>();
                 Assert.That(previewLabel.text, Does.Contain("05").And.Contain(LocalizationManager.T("operationsUi.ranger_base")));
                 var legacyCanvas = GameObject.Find("Observation-Canvas").GetComponent<Canvas>();
                 Assert.That(legacyCanvas.enabled, Is.False);
                 CompositionRootPlayModeTests.FocusDeskMonitor(true);
                 Assert.That(monitor.IsOpen, Is.True);
+                monitor.PreviewChannel(0);
+                yield return null;
                 var feed = GameObject.Find("CCTV-Image").GetComponent<RawImage>();
                 Assert.That(feed.GetComponentInParent<Canvas>().renderMode, Is.EqualTo(RenderMode.WorldSpace));
                 // A cached preview stays visible until the selected channel renders its first HD frame.
                 var deadline = Time.realtimeSinceStartup + 3f;
                 while (feed.texture.width != 1280 && Time.realtimeSinceStartup < deadline) yield return null;
                 Assert.That((feed.texture.width, feed.texture.height), Is.EqualTo((1280, 720)));
-                Assert.That(GameObject.Find("CCTV-Caption").GetComponent<Text>().text, Does.Contain("01 · " + LocalizationManager.T("operationsUi.north_marshes")));
+                Assert.That(GameObject.Find("CCTV-Caption").GetComponent<Text>().text, Does.Contain("01").And.Contain(LocalizationManager.T("operationsUi.north_marshes")));
                 GameObject.Find("Next Camera-Button").GetComponent<Button>().onClick.Invoke();
-                Assert.That(GameObject.Find("CCTV-Caption").GetComponent<Text>().text, Does.Contain("02 · " + LocalizationManager.T("operationsUi.south_forest")));
+                Assert.That(GameObject.Find("CCTV-Caption").GetComponent<Text>().text, Does.Contain("02").And.Contain(LocalizationManager.T("operationsUi.south_forest")));
                 yield return Measure("desk CCTV");
                 monitor.Close();
                 player.BeginWalking();
@@ -282,8 +287,8 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                     Assert.That(details.Any(detail => detail.prototype &&
                         detail.prototype.name.StartsWith("Understory_", StringComparison.Ordinal)), Is.True,
                         "The forest understory details from story 005 are missing.");
-                    Assert.That(terrain.detailObjectDistance, Is.EqualTo(54f));
-                    Assert.That(terrain.detailObjectDensity, Is.EqualTo(.82f).Within(.001f));
+                    Assert.That(terrain.detailObjectDistance, Is.EqualTo(36f));
+                    Assert.That(terrain.detailObjectDensity, Is.EqualTo(.64f).Within(.001f));
                     Assert.That(forest.SubmittedTriangles, Is.GreaterThan(0));
                     Assert.That(forest.SubmittedBatches, Is.InRange(1, 450));
                 }
@@ -522,6 +527,9 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
 
         private static IEnumerator Measure(string phase)
         {
+            using var passes = ProfilerRecorder.StartNew(ProfilerCategory.Render, "SetPass Calls Count");
+            using var gc = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocated In Frame");
+            long bytes = 0, changes = 0;
             using var draw = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Draw Calls Count", 1);
             using var triangles = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Triangles Count", 1);
             using var cpu = ProfilerRecorder.StartNew(ProfilerCategory.Internal, "Main Thread", 1);
@@ -537,6 +545,8 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 var now = Time.realtimeSinceStartupAsDouble;
                 lengths[i] = (float)((now - start) * 1000.0);
                 start = now;
+                if (passes.Valid) changes += passes.LastValue;
+                if (gc.Valid) bytes += gc.LastValue;
                 if (draw.Valid) draws[i] = draw.LastValue;
                 if (triangles.Valid) counts[i] = triangles.LastValue;
                 if (cpu.Valid) threads[i] = cpu.LastValue;
@@ -547,7 +557,7 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
             Array.Sort(counts);
             Debug.Log($"RESERVE PROFILE {phase} {Screen.width}x{Screen.height} Metal={SystemInfo.graphicsDeviceType}: " +
                 $"frame median {lengths[44]:F1}ms, p95 {lengths[85]:F1}ms; draw calls median {draws[44]}, " +
-                $"triangles median {counts[44]}, main thread median {threads[44] / 1_000_000d:F1}ms");
+                $"SetPass avg {changes/90}, GC bytes avg {bytes/90}, triangles median {counts[44]}, main thread median {threads[44] / 1_000_000d:F1}ms");
         }
     }
 }

@@ -1,6 +1,6 @@
 Shader "The Last Watch/Distant Woodland"
 {
-    Properties { _BaseColor ("Foliage tint", Color) = (.18,.29,.19,1) }
+    Properties { _BaseColor ("Foliage tint", Color) = (1,1,1,1) }
     SubShader
     {
         Tags { "RenderPipeline"="UniversalPipeline" "RenderType"="Opaque" "Queue"="Geometry" }
@@ -12,7 +12,8 @@ Shader "The Last Watch/Distant Woodland"
             #pragma fragment Frag
             #pragma multi_compile_instancing
             #pragma multi_compile_fog
-            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #include "Assets/Settings/LastWatch/CanopyLighting.hlsl"
             CBUFFER_START(UnityPerMaterial)
                 half4 _BaseColor;
             CBUFFER_END
@@ -24,7 +25,7 @@ Shader "The Last Watch/Distant Woodland"
                 Varyings output;
                 output.positionCS = TransformObjectToHClip(input.positionOS.xyz);
                 output.fog = ComputeFogFactor(output.positionCS.z);
-                output.color = input.color.rgb;
+                output.color = CanopyRadiance() * lerp(.57h, 1.08h, input.color.rgb);
                 return output;
             }
             half4 Frag(Varyings input) : SV_Target

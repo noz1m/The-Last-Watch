@@ -5,18 +5,19 @@ using UnityEngine;
 using TheLastWatch.Core.Domain;
 using UnityEngine.Events;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
 
 namespace TheLastWatch.Networking.Bootstrap
 {
     /// <summary>
-    /// Tower A's CCTV: eleven reserve channels and the tower panorama on the right desk monitor.
+    /// Tower A's CCTV: reserve channels and the tower panorama on the right desk monitor.
     /// Both desks share camera channels and have independent power switches.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed partial class SurveillanceMonitor : MonoBehaviour
     {
-        // Channel index -> sector, chosen by the landmark each camera mount looks at
+        // Primary channel index -> sector, chosen by the landmark each camera mount looks at
         // (the scene's English label in brackets). Player-facing names come from OperationsUi.SectorNames.
         //  01 [NORTH DOCK]               -> NorthernWetlands  «Северные болота»
         //  02 [SOUTH POST · WATCHTOWER]  -> SouthernForest    «Южный лес»
@@ -133,6 +134,7 @@ namespace TheLastWatch.Networking.Bootstrap
         private bool thermalMode;
         private Button thermalButton, focusButton;
         private SurveillanceEvents events;
+        private UniversalAdditionalCameraData feedSettings;
         private static readonly Color AlertInk = new Color32(255, 188, 94, 255);
         private static readonly Color ThermalTint = new Color32(142, 255, 198, 255);
         private bool NorthDesk => !stations || stations.ActiveTower == TowerId.North;
@@ -148,6 +150,7 @@ namespace TheLastWatch.Networking.Bootstrap
 
         private void OnEnable()
         {
+            feedSettings = feedCamera.GetUniversalAdditionalCameraData();
             defaultFieldOfView = feedCamera.fieldOfView;
             standardFarClip = feedCamera.farClipPlane;
             generalChannels = Enumerable.Range(0, channels.Length)
@@ -291,10 +294,10 @@ namespace TheLastWatch.Networking.Bootstrap
             // Submit at most one off-screen render per frame, using a single camera.
             if (IsOpen && gridMode && !IsTowerPanelOpen)
             {
-                // The wall: thumbnails only, one every 0.15 s, so each channel refreshes about every 1.7 s.
+                // The wall: thumbnails only, stagger first fills and keep a complete rotation near two seconds.
                 requestedChannel = -1;
                 if (now < nextFeedRender) return;
-                nextFeedRender = now + .15;
+                nextFeedRender = now + .085;
                 for (var i = 0; i < channels.Length; i++)
                 {
                     var channel = (nextInRotation + i) % channels.Length;
@@ -518,6 +521,7 @@ namespace TheLastWatch.Networking.Bootstrap
             var aspect = target.width / (float)target.height;
             feedCamera.targetTexture = target;
             feedCamera.aspect = aspect;
+            feedSettings.renderShadows = false;
             feedCamera.fieldOfView = 48f;
             feedCamera.farClipPlane = standardFarClip;
             feedCamera.enabled = true;
@@ -618,6 +622,9 @@ namespace TheLastWatch.Networking.Bootstrap
         private void SelectChannel(int channel)
         {
             if (!HasCameraAccess || feeds == null || Array.IndexOf(CurrentChannels, channel) < 0) return;
+            // Read newly published calls before drawing the first frame and its caption.
+            if (powered && IsOpen && !IsTowerPanelOpen && !gridMode)
+                events?.Poll(Time.unscaledTimeAsDouble, force: true);
             ActiveChannel = channel;
             requestedChannel = powered && IsOpen ? channel : -1;
             var image = IsTowerPanelOpen ? towerImage : mainImage;
@@ -770,6 +777,9 @@ namespace TheLastWatch.Networking.Bootstrap
             feedCamera.fieldOfView = channels[channel].fieldOfView > 0f ? channels[channel].fieldOfView : defaultFieldOfView;
             feedCamera.farClipPlane = channels[channel].farClip > 0f ? channels[channel].farClip : standardFarClip;
             events?.Frame(feedCamera, channel, full, now);
+            // Only the selected 720p view needs contact shadows. Leave the wall and panorama cheap.
+            feedSettings.renderShadows = full && GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset pipeline
+                && pipeline.renderScale >= .85f;
             feedCamera.targetTexture = full ? selectedFeed : feeds[channel];
             feedCamera.aspect = 16f / 9f;
             feedCamera.enabled = true;
@@ -818,8 +828,10 @@ namespace TheLastWatch.Networking.Bootstrap
             OperationsUi.Style(thermalButton, ThermalMode);
         }
 
-        private static string ChannelName(int channel)
+        private string ChannelName(int channel)
         {
+            // Alternate angles share a dispatch sector. Keep its original channel as the incident shortcut.
+            if (channel >= ChannelSectors.Length) return channels[channel].label;
             var sector = ChannelSectors[channel];
             if (sector == null) return OverviewChannelName;
             var name = OperationsUi.SectorNames[sector].Full;

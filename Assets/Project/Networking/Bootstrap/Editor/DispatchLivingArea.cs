@@ -39,32 +39,12 @@ namespace TheLastWatch.Networking.Bootstrap.Editor
                 Part(storage, "Enamel cup", new Vector3(-.24f, 1.239f, .055f), new Vector3(.095f, .048f, .095f), enamel, 0f, PrimitiveType.Cylinder);
                 Part(storage, "Cup rim", new Vector3(-.24f, 1.29f, .055f), new Vector3(.1f, .004f, .1f), metal, 0f, PrimitiveType.Cylinder);
 
-                var fixtures = room.Find("Night station fixtures");
-                var second = ReplaceGroup(fixtures, "Second pendant");
-                second.localPosition = new Vector3(-2.60f, 0, -5.85f);
-                foreach (var part in new[] { "Pendant stem", "Pendant shroud", "Pendant diffuser", "Pendant warm pool" })
-                {
-                    var original = fixtures.Find(part);
-                    var clone = Object.Instantiate(original.gameObject, second, false);
-                    clone.name = part;
-                }
-                Aim(fixtures.Find("Pendant warm pool").GetComponent<Light>(), new Vector3(.2f, -1, -.38f));
-                Aim(second.Find("Pendant warm pool").GetComponent<Light>(), new Vector3(-.2f, -1, .38f));
+                StationLighting.ArrangeLights(room);
             }
 
             EditorSceneManager.MarkSceneDirty(scene);
             if (!EditorSceneManager.SaveScene(scene)) throw new System.InvalidOperationException("Could not save the dispatch living area.");
             AssetDatabase.SaveAssets();
-        }
-
-        private static void Aim(Light lamp, Vector3 direction)
-        {
-            lamp.type = LightType.Spot;
-            lamp.transform.localRotation = Quaternion.LookRotation(direction);
-            lamp.intensity = 6.5f;
-            lamp.range = 8.2f;
-            lamp.spotAngle = 120f;
-            lamp.innerSpotAngle = 82f;
         }
     }
 }

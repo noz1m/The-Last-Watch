@@ -126,6 +126,14 @@ Shader "The Last Watch/Daylight Freshwater"
                 return saturate(0.18 / max(c, 0.015));
             }
 
+            float WaterEyeDepth(float2 uv)
+            {
+                float raw = SampleSceneDepth(uv);
+                if (unity_OrthoParams.w > .5)
+                    return LinearDepthToEyeDepth(raw);
+                return LinearEyeDepth(raw, _ZBufferParams);
+            }
+
             half4 Frag(Varyings input) : SV_Target
             {
                 float2 p = input.world.xz;
@@ -133,12 +141,13 @@ Shader "The Last Watch/Daylight Freshwater"
                 float2 position = GetNormalizedScreenSpaceUV(input.position);
                 float3 eye = GetWorldSpaceNormalizeViewDir(input.world);
                 float surfaceEye = -TransformWorldToView(input.world).z;
-                float groundEye = LinearEyeDepth(SampleSceneDepth(position), _ZBufferParams);
+                float groundEye = WaterEyeDepth(position);
                 float pathLength = max(0, groundEye - surfaceEye);
                 float depth = pathLength * max(.06, abs(eye.y));
                 // The longitudinal UV follows the authored channel, so turbulence travels around bends.
                 float current = input.channel.y * 10;
-                float run = sin(current * 1.41 - time * 3.0 + sin(input.channel.x * 15));
+                float run = 0;
+                if (_Flow > 0) run = sin(current * 1.41 - time * 3.0 + sin(input.channel.x * 15));
                 float2 wavePosition = p;
                 if (_RippleIrregularity > 0)
                 {
@@ -149,26 +158,29 @@ Shader "The Last Watch/Daylight Freshwater"
                 }
                 float swell = sin(dot(wavePosition, float2(.91, 1.27)) - time * 1.12);
                 float cross = sin(dot(wavePosition, float2(-1.71, .82)) + time * 1.53);
-                float detail = 1 - smoothstep(.14, .65, max(length(ddx(p)), length(ddy(p))));
+                float footprint = max(length(ddx(p)), length(ddy(p)));
+                float detail = 1 - smoothstep(.14, .65, footprint);
+                float broad = 1 - smoothstep(.65, 2.2, footprint);
                 float ripples = sin(dot(wavePosition, float2(4.21, 2.38)) - time * 3.25 + swell + _Flow * run);
                 float fine = sin(dot(wavePosition, float2(-6.17, 4.57)) + time * 4.5 + cross);
                 float2 slope = float2(.025,.039) * swell + float2(-.039,.02) * cross;
                 slope += detail * (float2(.041,.029) * ripples + float2(-.029,.033) * fine + _Flow * run * float2(.036,-.021));
+                slope *= broad;
                 float3 normal = normalize(float3(slope.x, 1, slope.y));
 
                 float2 bend = mul((float3x3)UNITY_MATRIX_V, normal - float3(0, 1, 0)).xy;
                 float2 distorted = clamp(position + bend * min(depth, 1.1) * .063, .001, .999);
-                float distortedDepth = LinearEyeDepth(SampleSceneDepth(distorted), _ZBufferParams);
+                float distortedDepth = WaterEyeDepth(distorted);
                 half3 bottom = SampleSceneColor(distortedDepth > surfaceEye + .05 ? distorted : position);
                 // Caustic projection: bright focused patches under shallow sunlit water.
                 // Fades exponentially with depth; zero in shadow.
                 half3 transmit = exp(-min(pathLength, 18) * _Absorption * float3(.81,.37,.26));
                 Light sun = GetMainLight(TransformWorldToShadowCoord(input.world), input.world, half4(1, 1, 1, 1));
                 half lit = saturate(dot(normal, sun.direction)) * sun.shadowAttenuation;
-                if (_CausticsStrength > 0.001)
+                if (_CausticsStrength > 0.001 && depth < 3.5 && detail > .01)
                 {
                     half caus = Caustics(p * 0.5 + time * 0.07, time);
-                    caus *= exp(-depth * 1.4h) * lit * _CausticsStrength;
+                    caus *= exp(-depth * 1.4h) * lit * _CausticsStrength * detail;
                     bottom = bottom * (1.0h + caus * 0.65h);
                 }
                 half3 scatter = MixFog(_BaseColor.rgb * (.56 + .36 * lit), input.fog);
@@ -186,7 +198,7 @@ Shader "The Last Watch/Daylight Freshwater"
                 if (_ShoreFoamWidth > 0.001 && detail > .01)
                 {
                     float shoreEdge = saturate(1.0 - smoothstep(0.0, max(0.05, _ShoreFoamWidth), depth));
-                    foam = shoreEdge * detail * 0.9;
+                    foam = shoreEdge * detail * lerp(.14, .45, _Flow);
                 }
                 if (_Flow > 0 && detail > .01 && surfaceEye < 110)
                 {
@@ -201,7 +213,7 @@ Shader "The Last Watch/Daylight Freshwater"
 
                 half3 surface = lerp(throughWater, reflectionColor, fresnel * _ReflectionStrength);
                 float broadWeight = 1 - _RippleIrregularity * .64;
-                surface *= 1 + _RippleContrast * ((swell * .42 + cross * .25) * broadWeight + ripples * detail * .33);
+                surface *= 1 + broad * _RippleContrast * ((swell * .42 + cross * .25) * broadWeight + ripples * detail * .33);
                 half3 foamColor = MixFog(_FoamColor.rgb * (.54 + .43 * lit), input.fog);
                 surface = lerp(surface, foamColor, saturate(foam));
                 // Refraction draws after the opaque fog pass and samples an unfogged opaque

@@ -206,6 +206,7 @@ namespace TheLastWatch.Networking.Bootstrap
         private AudioSource Speaker(GameObject host, float near, float far)
         {
             var source = host.AddComponent<AudioSource>();
+            WatchAudio.Route(source, Bus.SFX);
             source.playOnAwake = false;
             source.spatialBlend = 1f;
             source.rolloffMode = AudioRolloffMode.Linear;

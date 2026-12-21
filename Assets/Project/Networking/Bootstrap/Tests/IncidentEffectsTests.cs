@@ -13,6 +13,44 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
     public sealed class IncidentEffectsTests
     {
         [UnityTest]
+        public IEnumerator FireSpreadsOffBeaconAndStopsAfterWork()
+        {
+            var beacon = new GameObject("sector-south");
+            var host = new GameObject("Spread test");
+            try
+            {
+                var root = host.AddComponent<GameCompositionRoot>();
+                var fx = host.GetComponent<IncidentEffects>();
+                root.Session.Start();
+                var fire = new Incident("front", ReserveSectors.SouthernForest, IncidentType.Fire);
+                root.Incidents.Report(fire);
+                yield return new WaitForSeconds(.6f);
+                Assert.IsTrue(fx.TryGetHazard("front", out var point, out _));
+                Assert.Greater(Vector3.Distance(point, beacon.transform.position), 6);
+                Assert.AreEqual(1, fx.BurningPoints(fire.SectorId));
+                fire.Advance(System.TimeSpan.FromSeconds(31), System.TimeSpan.FromSeconds(30));
+                yield return new WaitForSeconds(.6f);
+                Assert.AreEqual(2, fx.BurningPoints(fire.SectorId));
+                StringAssert.Contains("C2", SecurityDashboard.HeatReadout(new[] { fire }, _ => "C2", fx));
+                StringAssert.Contains("×2", SecurityDashboard.HeatReadout(new[] { fire }, _ => "C2", fx));
+                Assert.IsEmpty(beacon.GetComponentsInChildren<ParticleSystem>());
+                Assert.AreEqual(6, host.GetComponentsInChildren<ParticleSystem>().Length);
+                Assert.IsTrue(fx.ApplyWork("front", 1));
+                fire.Advance(System.TimeSpan.FromSeconds(60), System.TimeSpan.FromSeconds(30));
+                yield return new WaitForSeconds(2);
+                Assert.AreEqual(0, fx.BurningPoints(fire.SectorId));
+                StringAssert.DoesNotContain("C2", SecurityDashboard.HeatReadout(new[] { fire }, _ => "C2", fx));
+                foreach (var ps in host.GetComponentsInChildren<ParticleSystem>())
+                    Assert.Zero(ps.emission.rateOverTime.constant);
+            }
+            finally
+            {
+                Object.Destroy(host);
+                Object.Destroy(beacon);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator FireAndSteamTrackIndependentWorkAndResolution()
         {
             var site = new GameObject("Camp_LakesideCamp");

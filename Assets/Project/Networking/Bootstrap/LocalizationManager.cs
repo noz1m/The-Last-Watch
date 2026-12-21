@@ -14,6 +14,7 @@ namespace TheLastWatch.Networking.Bootstrap
         private static Dictionary<string, string> english, russian, current;
         public static string Language { get; private set; }
         public static event Action LanguageChanged;
+        internal static void RefreshHints() => LanguageChanged?.Invoke();
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void Initialize()
@@ -96,6 +97,19 @@ namespace TheLastWatch.Networking.Bootstrap
                 while (offset < source.Length && source[offset] != '¦' && source[offset] != '⟧') offset++;
                 var key = source.Substring(start, offset - start);
                 var template = hierarchy && russian.TryGetValue(key, out var name) ? name : T(key);
+                if (!hierarchy)
+                {
+                    template = key switch
+                    {
+                        "operationsConsole.spotlights_k" => template.Replace("[K]", "[" + WatchKeys.Label(Bind.Spotlights) + "]"),
+                        "common.leave_desk_e" => template.Replace("[E]", "[" + WatchKeys.Label(Bind.Use) + "]"),
+                        "common.binoculars_mouse_aim_wheel_zoom" => template.Replace(" E ", " " + WatchKeys.Label(Bind.Use) + " "),
+                        "operationsConsole.operations_log_tab" or "operationsFlood.tab_day" or "operationsFlood.close_ntab"
+                            or "operationsFlood.spring_floods_cut_off_the" => template.Replace("Tab", WatchKeys.Label(Bind.Journal))
+                                .Replace("TAB", WatchKeys.Label(Bind.Journal)),
+                        _ => template
+                    };
+                }
                 List<object> args = null;
                 while (offset < source.Length && source[offset] == '¦')
                 {

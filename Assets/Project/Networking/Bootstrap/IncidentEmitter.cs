@@ -7,12 +7,13 @@ namespace TheLastWatch.Networking.Bootstrap
     {
         private readonly GameObject source;
         private readonly ParticleSystem plume, flame, embers;
+        private readonly ParticleSystemRenderer smokeRenderer;
         private readonly Light glow;
         private readonly AudioSource sound;
         private readonly bool fire;
-        private float level, age;
+        private float level, age, cooling;
 
-        public IncidentEmitter(Transform parent, Vector3 origin, bool burning, Material[] materials, AudioClip clip, int layer)
+        public IncidentEmitter(Transform parent, Vector3 origin, bool burning, Material[] materials, AudioClip clip, int layer, bool secondary)
         {
             fire = burning;
             source = new GameObject(fire ? "Wildfire" : "Steam vent");
@@ -21,10 +22,12 @@ namespace TheLastWatch.Networking.Bootstrap
             source.transform.position = origin;
             plume = Layer("Plume", materials[0], fire ? .94f : .14f, fire ? 1.7f : .65f,
                 fire ? 6.5f : 3.2f, fire ? 2.15f : 2.8f, fire ? .87f : .69f);
+            smokeRenderer = plume.GetComponent<ParticleSystemRenderer>();
             if (fire)
             {
                 flame = Layer("Flames", materials[1], 1.16f, 1.87f, 1.25f, 2.68f, 1);
                 embers = Layer("Embers", materials[2], 1.1f, .078f, 2.1f, 4.7f, 1);
+                if (secondary) return; // Share the main fire’s light and audio.
                 glow = source.AddComponent<Light>();
                 glow.type = LightType.Point;
                 glow.range = 14;
@@ -33,6 +36,7 @@ namespace TheLastWatch.Networking.Bootstrap
                 glow.intensity = 0;
             }
             sound = source.AddComponent<AudioSource>();
+            WatchAudio.Route(sound, Bus.SFX);
             sound.spatialBlend = 1;
             sound.rolloffMode = AudioRolloffMode.Linear;
             sound.minDistance = 3;
@@ -57,8 +61,9 @@ namespace TheLastWatch.Networking.Bootstrap
             ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             var main = ps.main;
             main.playOnAwake = false;
-            main.maxParticles = 320;
-            main.cullingMode = ParticleSystemCullingMode.AlwaysSimulate;
+            main.maxParticles = smoke ? 80 : spark ? 40 : 56;
+            // A newly selected CCTV feed needs a developed plume on its first frame.
+            main.cullingMode = smoke ? ParticleSystemCullingMode.AlwaysSimulate : ParticleSystemCullingMode.Pause;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
             main.startLifetime = new ParticleSystem.MinMaxCurve(lifetime*.72f, lifetime);
             main.startSpeed = new ParticleSystem.MinMaxCurve(speed*.76f, speed*1.23f);
@@ -115,20 +120,24 @@ namespace TheLastWatch.Networking.Bootstrap
         public bool Advance(float dt, float target)
         {
             age += dt;
+            cooling = target > 0 ? 0 : cooling + dt;
+            if (cooling > 8) return true;
             level = Mathf.MoveTowards(level, target, dt * (target > level ? .55f : .85f));
             float flicker = Mathf.PerlinNoise(age*7, 3.31f);
-            SetRate(plume, level * (fire ? 21 : 40));
+            SetRate(plume, level * (fire ? 13 : 24));
             if (fire)
             {
                 var main = flame.main;
                 float scale = .45f + .55f * level;
                 main.startSize = new ParticleSystem.MinMaxCurve(1.35f * scale, 2.34f * scale);
                 main.startSpeed = new ParticleSystem.MinMaxCurve(2.04f * scale, 3.3f * scale);
-                SetRate(flame, level * (54 + 32*flicker));
-                SetRate(embers, level * (18 + 65*Mathf.Pow(flicker, 3)));
-                glow.intensity = level * (7 + 10*flicker);
+                SetRate(flame, level * (34 + 18*flicker));
+                SetRate(embers, level * (10 + 24*Mathf.Pow(flicker, 3)));
+                if (glow) glow.intensity = level * (7 + 10*flicker);
             }
-            sound.volume = level * .72f;
+            if (sound) sound.volume = level * .72f;
+            // Paused offscreen systems cannot drain by themselves.
+            if (level == 0 && !smokeRenderer.isVisible) return true;
             return level == 0 && plume.particleCount == 0 &&
                    (!fire || (flame.particleCount == 0 && embers.particleCount == 0));
         }

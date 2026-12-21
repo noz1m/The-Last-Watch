@@ -42,6 +42,7 @@ namespace TheLastWatch.Networking.Bootstrap
         private readonly RectTransform zoomControls;
         private MapMarkers.Marker selectedPin;
         private readonly GameCompositionRoot root;
+        private readonly IncidentEffects effects;
         private readonly TowerTrackingNetwork tracking;
         private readonly ReserveInfrastructure infrastructure;
         private readonly Terrain terrain;
@@ -70,6 +71,7 @@ namespace TheLastWatch.Networking.Bootstrap
             this.fullScreen = fullScreen;
             this.deskMap = deskMap;
             root = game;
+            effects = game.GetComponent<IncidentEffects>();
             tracking = network;
             infrastructure = gates;
             terrain = ground;
@@ -358,7 +360,7 @@ namespace TheLastWatch.Networking.Bootstrap
             }
             // Fire encounters are the simulated heat sources. The detector reports one threshold crossing per sector.
             if (coordinator && showSensors && sensorMap)
-                foreach (var sectorId in HeatSectors(incidents))
+                foreach (var sectorId in HeatSectors(incidents, effects))
                     if (sites.TryGetValue(sectorId, out var site))
                         Add(FreeSpot(site.Position), "⟦securityDashboard.ir⟧", $"⟦securityDashboard.ir_above_threshold¦{site.Code}⟧", HeatYellow);
             if (fullScreen)
@@ -405,7 +407,7 @@ namespace TheLastWatch.Networking.Bootstrap
                 2 => $"⟦ui.north_gate_nwest_gate_n¦{(infrastructure.IsOpen(0) ? "⟦ui.open⟧" : "⟦ui.closed⟧")}¦{(infrastructure.IsOpen(1) ? "⟦ui.open⟧" : "⟦ui.closed⟧")}⟧",
                 3 => Lines(incidents.Select(i => $"{Area(i.SectorId)} · {IncidentTypeName(i.Type)}"), "⟦securityDashboard.no_active_events⟧"),
                 4 => Lines(root.IncidentService.EventLog.Records.Reverse().Select(e => $"#{e.Sequence} · {Area(e.SectorId)} · {EventName(e.Type)}"), "⟦securityDashboard.no_entries_yet⟧"),
-                5 => HeatReadout(incidents, id => sites.TryGetValue(id, out var site) ? site.Code : id),
+                5 => HeatReadout(incidents, id => sites.TryGetValue(id, out var site) ? site.Code : id, effects),
                 6 => "⟦securityDashboard.no_acoustic_sensors_connected⟧",
                 7 => Lines(incidents.Where(i => i.Type == IncidentType.FenceBreach).Select(i => $"⟦securityDashboard.fence_breach¦{Area(i.SectorId)}⟧"), "⟦securityDashboard.no_fence_breaches⟧"),
                 _ => Lines(requests.Select(r => $"{Tower(r.RequestingTower)} → {Tower(r.TargetTower)} · {r.IncidentId}"), "⟦securityDashboard.no_active_sos_requests⟧")
@@ -421,7 +423,7 @@ namespace TheLastWatch.Networking.Bootstrap
             string Code(string sectorId) => sites.TryGetValue(sectorId, out var site) ? site.Code : sectorId;
             var breaches = incidents.Where(i => i.Type == IncidentType.FenceBreach).Select(i => Code(i.SectorId)).ToArray();
             return $"⟦securityDashboard.motion_n¦{contacts.Count}⟧" +
-                   HeatReadout(incidents, Code) + "\n" +
+                   HeatReadout(incidents, Code, effects) + "\n" +
                    $"⟦ui.gates_n_w_n¦{(infrastructure.IsOpen(0) ? "⟦ui.open⟧" : "⟦ui.closed⟧")}¦{(infrastructure.IsOpen(1) ? "⟦ui.open⟧" : "⟦ui.closed⟧")}⟧" +
                    $"⟦ui.fence_n_n¦{(breaches.Length == 0 ? "⟦ui.intact⟧" : "⟦ui.breach⟧" + string.Join(", ", breaches))}⟧" +
                    "⟦securityDashboard.sos_incoming_requests_n⟧" + string.Join("\n", requests.Take(4).Select(r =>
@@ -431,13 +433,18 @@ namespace TheLastWatch.Networking.Bootstrap
                    }).DefaultIfEmpty("⟦securityDashboard.no_requests⟧"));
         }
 
-        private static IEnumerable<string> HeatSectors(IEnumerable<Incident> incidents) => incidents
-            .Where(incident => incident.Type == IncidentType.Fire && incident.Status != IncidentStatus.Resolved)
+        private static IEnumerable<string> HeatSectors(IEnumerable<Incident> incidents, IncidentEffects effects) => incidents
+            .Where(incident => incident.Type == IncidentType.Fire && incident.Status != IncidentStatus.Resolved &&
+                (!effects || !effects.Extinguished(incident)))
             .Select(incident => incident.SectorId)
             .Distinct();
 
-        internal static string HeatReadout(IEnumerable<Incident> incidents, Func<string, string> sectorName) =>
-            Lines(HeatSectors(incidents).Select(id => $"⟦securityDashboard.ir_above_threshold_912¦{sectorName(id)}⟧"), "⟦securityDashboard.ir_within_threshold⟧");
+        internal static string HeatReadout(IEnumerable<Incident> incidents, Func<string, string> sectorName, IncidentEffects effects = null) =>
+            Lines(HeatSectors(incidents, effects).Select(id =>
+            {
+                int count = effects ? effects.BurningPoints(id) : 1;
+                return $"⟦securityDashboard.ir_above_threshold_912¦{sectorName(id)}⟧" + (count > 1 ? $" ×{count}" : "");
+            }), "⟦securityDashboard.ir_within_threshold⟧");
 
         internal static string EventName(GameEventType type) => type switch
         {

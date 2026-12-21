@@ -116,11 +116,11 @@ namespace TheLastWatch.Networking.Bootstrap.Editor
             deskLight.intensity = 2.9f;
             deskLight.range = 3.2f;
 
-            Part(fixtures, "Pendant stem", new Vector3(0.95f, 3.67f, 3.65f), new Vector3(0.045f, 0.28f, 0.045f), metal, 0f, PrimitiveType.Cylinder);
-            Part(fixtures, "Pendant shroud", new Vector3(0.95f, 3.40f, 3.65f), new Vector3(0.54f, 0.23f, 0.54f), metal, 0f, PrimitiveType.Sphere);
-            Part(fixtures, "Pendant diffuser", new Vector3(0.95f, 3.307f, 3.65f), new Vector3(0.44f, 0.037f, 0.44f), bulb, 0f, PrimitiveType.Sphere);
-            LightAt(fixtures, "Pendant warm pool", new Vector3(0.95f, 3.22f, 3.65f), new Color32(255, 194, 133, 255), 5.2f, 5.2f);
-            LightAt(fixtures, "Ceiling bounce", new Vector3(0.95f, 3.55f, 2.23f), new Color32(243, 188, 141, 255), 0.8f, 2.3f);
+            Part(fixtures, "Pendant stem", new Vector3(0.65f, 3.67f, 0f), new Vector3(0.045f, 0.28f, 0.045f), metal, 0f, PrimitiveType.Cylinder);
+            Part(fixtures, "Pendant shroud", new Vector3(0.65f, 3.40f, 0f), new Vector3(0.54f, 0.23f, 0.54f), metal, 0f, PrimitiveType.Sphere);
+            Part(fixtures, "Pendant diffuser", new Vector3(0.65f, 3.27f, 0f), new Vector3(0.44f, 0.037f, 0.44f), bulb, 0f, PrimitiveType.Sphere);
+            LightAt(fixtures, "Pendant warm pool", new Vector3(0.65f, 3.22f, 0f), new Color32(255, 194, 133, 255), 5.2f, 5.2f);
+            LightAt(fixtures, "Ceiling bounce", new Vector3(0f, 3.55f, 0f), new Color32(243, 188, 141, 255), 0.8f, 2.3f);
 
             var sites = GameObject.Find("Surveillance-Sites").transform;
             var mounts = ReserveNightSites.Apply(sites, wood, metal, bulb);

@@ -33,6 +33,10 @@ namespace TheLastWatch.Networking.Bootstrap
         private readonly List<string> spikes = new();
         private readonly List<(string Name, double Ms)> frameMarkers = new();
         private ProfilerRecorder gcBytes, gcCount;
+        private readonly ProfilerRecorder draws = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Draw Calls Count");
+        private readonly ProfilerRecorder passes = ProfilerRecorder.StartNew(ProfilerCategory.Render, "SetPass Calls Count");
+        private readonly ProfilerRecorder triangles = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Triangles Count");
+        private long drawTotal, passTotal, triangleTotal;
         private long gcBytesSum, gcBytesMax, gcCountSum;
         private int frames, gcCollections;
 
@@ -63,6 +67,9 @@ namespace TheLastWatch.Networking.Bootstrap
         internal void Sample(float frameMs, float spikeMs)
         {
             frames++;
+            if (draws.Valid) drawTotal += draws.LastValue;
+            if (passes.Valid) passTotal += passes.LastValue;
+            if (triangles.Valid) triangleTotal += triangles.LastValue;
             if (gcBytes.Valid)
             {
                 gcBytesSum += gcBytes.LastValue;
@@ -95,6 +102,8 @@ namespace TheLastWatch.Networking.Bootstrap
         internal string Report(string scenario)
         {
             var text = new StringBuilder();
+            if (frames > 0 && drawTotal > 0)
+                text.AppendLine($"  [{scenario}] mean draws {drawTotal / frames}, SetPass {passTotal / frames}, triangles {triangleTotal / frames}");
             var collections = System.GC.CollectionCount(0) - gcCollections;
             text.AppendLine($"  [{scenario}] GC: {gcBytesSum / 1024f / System.Math.Max(1, frames):F1} KB/frame mean, " +
                 $"max {gcBytesMax / 1024} KB, {gcCountSum / (float)System.Math.Max(1, frames):F1} allocations/frame, collections {collections}");
@@ -119,6 +128,9 @@ namespace TheLastWatch.Networking.Bootstrap
             markers.Clear();
             gcBytes.Dispose();
             gcCount.Dispose();
+            draws.Dispose();
+            passes.Dispose();
+            triangles.Dispose();
         }
     }
 }

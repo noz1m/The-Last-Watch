@@ -178,6 +178,7 @@ namespace TheLastWatch.Networking.Bootstrap
             var node = new GameObject(label);
             node.transform.SetParent(transform, false);
             var source = node.AddComponent<AudioSource>();
+            WatchAudio.Route(source, Bus.Ambient);
             source.playOnAwake = false;
             source.clip = clip;
             source.loop = loop;

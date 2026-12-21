@@ -166,8 +166,8 @@ namespace TheLastWatcher.MapGen
                 weights[z, x, grass] += transfer;
             }
             data.SetAlphamaps(0, 0, weights);
-            terrain.detailObjectDistance = 54f;
-            terrain.detailObjectDensity = .82f;
+            terrain.detailObjectDistance = 36f;
+            terrain.detailObjectDensity = .64f;
             data.RefreshPrototypes();
             terrain.Flush();
             EditorUtility.SetDirty(data);

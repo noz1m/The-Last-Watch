@@ -96,6 +96,23 @@ namespace TheLastWatch.Networking.Bootstrap
         private Text deviceKey, deviceAction;
         private float previousTimeScale = 1, refreshAt;
         private int section;
+        private WatchTerminal terminal;
+        private Button[] terminalButtons;
+        internal bool TerminalEnabled { get; private set; }
+        internal bool Solo => !coop || (!coop.PlayingOnline && !coop.HasConnectionAttempt);
+        internal float SimulationRate
+        {
+            get => pausedSimulation ? previousTimeScale : Time.timeScale;
+            set { if (pausedSimulation) previousTimeScale = value; else Time.timeScale = value; }
+        }
+
+        private void EnableTerminal(int index)
+        {
+            TerminalEnabled = index == 1;
+            PlayerPrefs.SetInt("ReserveTerminal", index);
+            for (int i = 0; i < terminalButtons.Length; i++) SetSelected(terminalButtons[i], i == index);
+        }
+
         private bool InMenu => lobby.gameObject.activeSelf || pause.gameObject.activeSelf ||
             (shiftOutcomePanel && shiftOutcomePanel.gameObject.activeSelf);
         private readonly InputAction fogToggle = new("Toggle reserve fog", InputActionType.Button, "<Keyboard>/m");
@@ -104,19 +121,30 @@ namespace TheLastWatch.Networking.Bootstrap
 
         private void OnEnable()
         {
+            if (terminal) terminal.enabled = true;
             fogToggle.performed += OnFogToggle;
-            fogToggle.Enable();
+            RefreshFogBinding();
         }
 
         private void OnDisable()
         {
+            CancelBinding();
             fogToggle.Disable();
             fogToggle.performed -= OnFogToggle;
+            if (terminal) terminal.enabled = false;
             if (pause && pause.gameObject.activeSelf) ClosePause();
+        }
+
+        private void RefreshFogBinding()
+        {
+            fogToggle.Disable();
+            fogToggle.ApplyBindingOverride(0, WatchKeys.Path(Bind.Fog));
+            fogToggle.Enable();
         }
 
         private void OnFogToggle(InputAction.CallbackContext context)
         {
+            if (Capturing || (terminal && terminal.Blocks)) return;
             if (lobby && !InMenu && !invite.gameObject.activeSelf && !options.gameObject.activeSelf)
                 weather.Fog?.Toggle();
         }
@@ -160,7 +188,7 @@ namespace TheLastWatch.Networking.Bootstrap
             BuildShiftOutcome(shiftOutcomePanel);
             BuildFlood(parent);
             pause.gameObject.SetActive(false);
-            options.gameObject.SetActive(false);
+            CloseOptions();
             invite.gameObject.SetActive(false);
             shiftOutcomePanel.gameObject.SetActive(false);
             if (securityMonitorSurface)
@@ -205,6 +233,11 @@ namespace TheLastWatch.Networking.Bootstrap
             radio.UsesOperationsHud = true;
             startShift.onClick.AddListener(LeaveLobby);
             player.DeskEntered += EnterDesk;
+            var layer = Layer(parent, "Developer terminal");
+            Dim(layer, new Color32(3, 8, 12, 172));
+            terminal = gameObject.AddComponent<WatchTerminal>();
+            terminal.Init(this, player, layer);
+            player.Terminal = terminal;
             player.IsInterfaceOpen = lobby.gameObject.activeSelf;
             Refresh();
             if (!Application.isEditor)
@@ -447,6 +480,7 @@ namespace TheLastWatch.Networking.Bootstrap
             ShowOptions(0);
             yield return new WaitForSecondsRealtime(.35f);
             ScreenCapture.CaptureScreenshot(prefix + "-language.png");
+            yield return null;
             string[] tabShots = { "graphics", "sound", "controls" };
             for (var tab = 1; tab <= tabShots.Length; tab++)
             {
@@ -455,11 +489,16 @@ namespace TheLastWatch.Networking.Bootstrap
                 ScreenCapture.CaptureScreenshot($"{prefix}-settings-{tabShots[tab - 1]}.png");
                 yield return null; // the capture happens at the end of this frame: switch tabs after it
             }
+            ShowBindings(1);
+            yield return new WaitForSecondsRealtime(.3f);
+            ScreenCapture.CaptureScreenshot(prefix + "-settings-devices.png");
+            yield return null;
+            ShowBindings(0);
             ShowOptions(2);
             yield return new WaitForSecondsRealtime(.3f);
             ScreenCapture.CaptureScreenshot(prefix + "-journal.png");
             yield return new WaitForSecondsRealtime(.3f);
-            options.gameObject.SetActive(false);
+            CloseOptions();
             yield return new WaitForSecondsRealtime(.6f);
             Play();
             player.TryUseDesk();
@@ -800,7 +839,7 @@ namespace TheLastWatch.Networking.Bootstrap
                 var index = i;
                 spotlightButtons[i] = Button(spotlightActions, "", new Rect((i < 2 ? i : 3 - i) * 383, i / 2 * 128, 369, 114),
                     () => ToggleSpotlight(index));
-                spotlightButtons[i].gameObject.name = SpotlightCorners[i];
+                spotlightButtons[i].gameObject.name = LocalizationManager.HierarchyName(SpotlightCorners[i]);
                 var text = spotlightButtons[i].GetComponentInChildren<Text>();
                 text.resizeTextMaxSize = text.fontSize = 20;
                 TerminalSymbol.Add(spotlightButtons[i].transform,2,18,45,24);
@@ -1056,7 +1095,7 @@ namespace TheLastWatch.Networking.Bootstrap
             }
         }
 
-        private void UpdateDevicePrompt(Keyboard keyboard, bool escapePressed)
+        private void UpdateDevicePrompt(bool escapePressed)
         {
             if (!InMenu && player.IsUsingBinoculars)
             {
@@ -1071,24 +1110,24 @@ namespace TheLastWatch.Networking.Bootstrap
             switch (zone.Device)
             {
                 case TowerInteractionZone.DeviceType.Floodlights:
-                    if (!escapePressed && keyboard?.kKey.wasPressedThisFrame == true)
+                    if (!escapePressed && WatchKeys.Down(Bind.Spotlights))
                         ToggleSpotlight(zone.SpotlightIndex);
                     SetKeyPrompt(deviceKey, deviceAction, "K", ActiveSpotlights && ActiveSpotlights.IsOn(zone.SpotlightIndex)
                         ? "⟦operationsConsole.switch_spotlight_off⟧" : "⟦operationsConsole.switch_spotlight_on⟧");
                     break;
                 case TowerInteractionZone.DeviceType.DeskTransceiver:
-                    if (!escapePressed && keyboard?.rKey.wasPressedThisFrame == true) radio.SendCall(0);
+                    if (!escapePressed && WatchKeys.Down(Bind.Radio)) radio.SendCall(0);
                     SetKeyPrompt(deviceKey, deviceAction, "R", "⟦operationsConsole.radio_check_link⟧");
                     break;
                 case TowerInteractionZone.DeviceType.StatusPanel:
-                    if (!escapePressed && keyboard?.yKey.wasPressedThisFrame == true) radio.SendCall(1);
+                    if (!escapePressed && WatchKeys.Down(Bind.Status)) radio.SendCall(1);
                     SetKeyPrompt(deviceKey, deviceAction, "Y", "⟦operationsConsole.console_get_tower_status⟧");
                     break;
                 case TowerInteractionZone.DeviceType.Binoculars:
                     SetKeyPrompt(deviceKey, deviceAction, "E", "⟦operationsConsole.use_binoculars⟧");
                     break;
                 case TowerInteractionZone.DeviceType.PowerPanel:
-                    if (!escapePressed && keyboard?.zKey.wasPressedThisFrame == true && player.TryOperatePowerSwitch())
+                    if (!escapePressed && WatchKeys.Down(Bind.Power) && player.TryOperatePowerSwitch())
                     {
                         devicePrompt.gameObject.SetActive(false);
                         break;
@@ -1098,7 +1137,7 @@ namespace TheLastWatch.Networking.Bootstrap
                         ? "⟦power.switch_off⟧" : "⟦power.switch_on⟧");
                     break;
                 case TowerInteractionZone.DeviceType.MessageReceiver:
-                    if (!escapePressed && keyboard?.tKey.wasPressedThisFrame == true) ShowRadioToast();
+                    if (!escapePressed && WatchKeys.Down(Bind.Receiver)) ShowRadioToast();
                     SetKeyPrompt(deviceKey, deviceAction, "T", "⟦operationsConsole.receiver_last_message⟧");
                     break;
             }
@@ -1136,8 +1175,13 @@ namespace TheLastWatch.Networking.Bootstrap
 
         private const float SettingsWidth = 660f, SettingsHeight = 460f;
         private const float SettingsPad = 24f, SettingsBodyTop = 122f, SettingsControlX = 330f;
-        private const string MasterVolumePreference = "ReserveMasterVolume";
-        private Text journalBody, qualityHint, masterValue, radioValue;
+        private WatchAudio soundBus;
+        private Button resetSettings, invertY;
+        private Button[] rateButtons;
+        private Slider sensitivity;
+        private readonly Slider[] levels = new Slider[5];
+        private readonly Button[] mutes = new Button[5];
+        private Text journalBody, qualityHint;
         private Button[] settingsTabs, qualityButtons, displayButtons, languageButtons, focusButtons;
         private RectTransform[] settingsPages;
         private RectTransform settingsTabStrip, settingsTabDivider;
@@ -1175,8 +1219,9 @@ namespace TheLastWatch.Networking.Bootstrap
 
             Divider(panel, Vector2.up, new Vector2(SettingsPad, -400), SettingsWidth - SettingsPad * 2);
             Label(panel, "⟦settings.esc_close⟧", new Rect(SettingsPad, 412, 300, 36), TypeScale.Body, Muted);
+            resetSettings = Button(panel, "⟦settings.reset⟧", new Rect(312, 412, 168, 36), ResetSettings);
             Button(panel, "⟦operationsConsole.close⟧", new Rect(SettingsWidth - SettingsPad - 140, 412, 140, 36),
-                () => options.gameObject.SetActive(false));
+                CloseOptions);
         }
 
         /// <summary>One settings row: a title and a one-line hint on the left; the control goes at <see cref="SettingsControlX"/>.</summary>
@@ -1198,6 +1243,25 @@ namespace TheLastWatch.Networking.Bootstrap
                     RefreshSettingsSelection();
                 });
 
+            SettingsRow(page, 140, "⟦settings.mouse⟧", "⟦settings.mouse_hint⟧");
+            player.LookSpeed = Mathf.Clamp(PlayerPrefs.GetFloat("ReserveLook", 1), .1f, 2f);
+            player.InvertY = PlayerPrefs.GetInt("ReserveInvert") == 1;
+            sensitivity = VolumeSlider(page, 148, player.LookSpeed / 2, v =>
+            {
+                player.LookSpeed = v * 2;
+                PlayerPrefs.SetFloat("ReserveLook", player.LookSpeed);
+            }, 2);
+            invertY = Button(page, "⟦settings.invert⟧", new Rect(516, 142, 96, 36), () =>
+            {
+                player.InvertY = !player.InvertY;
+                PlayerPrefs.SetInt("ReserveInvert", player.InvertY ? 1 : 0);
+                SetSelected(invertY, player.InvertY);
+            });
+            SetSelected(invertY, player.InvertY);
+            Label(page, "⟦settings.terminal⟧", new Rect(0, 206, 310, 36), TypeScale.BodyLarge, Ink);
+            terminalButtons = Segmented(page, new[] { "⟦settings.off⟧", "⟦settings.on⟧" },
+                new Rect(SettingsControlX, 206, ControlWidth, 36), EnableTerminal);
+            EnableTerminal(PlayerPrefs.GetInt("ReserveTerminal", 1));
             cinematicFocus = GameObject.Find("Reserve cinematic focus")?.GetComponent<Volume>();
             if (!cinematicFocus) return;
             cinematicFocusEnabled = PlayerPrefs.GetInt(CinematicFocusPreference, 0) != 0;
@@ -1245,48 +1309,99 @@ namespace TheLastWatch.Networking.Bootstrap
                             : native.width >= 1778 && native.height >= 1000 ? (1600, 900) : (1280, 720);
                         Screen.SetResolution(width, height, FullScreenMode.Windowed);
                     }
+                    PlayerPrefs.SetInt("ReserveDisplay", index);
                     selectedDisplay = index;
                     RefreshSettingsSelection();
                 });
             selectedDisplay = Screen.fullScreenMode == FullScreenMode.Windowed ? 1 : 0;
+            var mode = Mathf.Clamp(PlayerPrefs.GetInt("ReserveDisplay", selectedDisplay), 0, 1);
+            if (mode != selectedDisplay) displayButtons[mode].onClick.Invoke();
+            Label(page, "⟦settings.rate⟧", new Rect(0, 184, 300, 24), TypeScale.BodyLarge, Ink);
+            rateButtons = Segmented(page, new[] { "VSync", "30 FPS", "60 FPS", "120 FPS", "⟦settings.unlimited⟧" },
+                new Rect(0, 218, 612, 36), SetRate);
+            SetRate(Mathf.Clamp(PlayerPrefs.GetInt("ReserveRate", 0), 0, 4));
         }
 
         private int selectedDisplay;
 
-        private void BuildSoundSettings(RectTransform page)
+        private void SetRate(int index)
         {
-            AudioListener.volume = PlayerPrefs.GetFloat(MasterVolumePreference, 1f);
-            SettingsRow(page, 8, "⟦settings.master_volume⟧", "⟦settings.master_hint⟧");
-            masterValue = VolumeSlider(page, 14, AudioListener.volume, value =>
-            {
-                AudioListener.volume = value;
-                PlayerPrefs.SetFloat(MasterVolumePreference, value);
-            });
-            SettingsRow(page, 74, "⟦operationsConsole.radio_volume⟧", "⟦settings.radio_hint⟧");
-            radioValue = VolumeSlider(page, 80, radio.Volume, value => radio.Volume = value);
+            QualitySettings.vSyncCount = index == 0 ? 1 : 0;
+            Application.targetFrameRate = index switch { 1 => 30, 2 => 60, 3 => 120, _ => -1 };
+            PlayerPrefs.SetInt("ReserveRate", index);
+            for (int i = 0; i < rateButtons.Length; i++) SetSelected(rateButtons[i], i == index);
         }
 
-        private Text VolumeSlider(Transform page, float y, float volume, Action<float> change)
+        private void ResetSettings()
         {
-            var width = ControlWidth - 56;
+            LocalizationManager.SetLanguage(LocalizationManager.InitialLanguage("", Application.systemLanguage));
+            focusButtons?[0].onClick.Invoke();
+            if (player.InvertY) invertY.onClick.Invoke();
+            sensitivity.value = .5f;
+            displayButtons[0].onClick.Invoke();
+            if (renderPipeline) SetRenderScale(Screen.currentResolution.height >= 1600 ? 70 : 100, true);
+            WatchKeys.Reset();
+            RefreshBindings();
+            EnableTerminal(1);
+            SetRate(0);
+            for (int i = 0; i < levels.Length; i++)
+            {
+                levels[i].value = WatchAudio.Default(i);
+                soundBus.Set(i, levels[i].value, false, false);
+                ShowMute(i);
+            }
+            RefreshSettingsSelection();
+            PlayerPrefs.Save();
+        }
+
+        private void ShowMute(int i)
+        {
+            bool muted = soundBus.Muted(i);
+            mutes[i].GetComponentInChildren<Text>(true).SetLocalized(muted ? "⟦settings.muted⟧" : "⟦settings.audible⟧");
+            SetSelected(mutes[i], muted);
+            levels[i].transform.Find("Track/Fill").GetComponent<Image>().color = muted ? Muted : Accent;
+        }
+
+        private void BuildSoundSettings(RectTransform page)
+        {
+            soundBus = gameObject.AddComponent<WatchAudio>();
+            string[] titles = { "settings.master_volume", "operationsConsole.radio_volume", "settings.ambient", "settings.effects", "settings.ui" };
+            string[] hints = { "master_hint", "radio_hint", "ambient_hint", "effects_hint", "ui_hint" };
+            for (int row = 0; row < levels.Length; row++)
+            {
+                int i = row, y = 4 + row * 53;
+                SettingsRow(page, y, "⟦" + titles[i] + "⟧", "⟦settings." + hints[i] + "⟧");
+                levels[i] = VolumeSlider(page, y + 8, soundBus.Level(i), v => soundBus.Set(i, v, soundBus.Muted(i)));
+                mutes[i] = Button(page, "", new Rect(522, y + 3, 90, 34), () =>
+                {
+                    soundBus.Set(i, levels[i].value, !soundBus.Muted(i));
+                    ShowMute(i);
+                });
+                ShowMute(i);
+            }
+        }
+
+        private Slider VolumeSlider(Transform page, float y, float volume, Action<float> change, int factor = 1)
+        {
+            var width = ControlWidth - 158;
             var body = Rect(page, "Volume", Vector2.up, new Vector2(SettingsControlX, -y), new Vector2(width, 24));
+            body.gameObject.AddComponent<Image>().color = Color.clear;
             var slider = body.gameObject.AddComponent<Slider>();
-            var (_, fill) = ProgressBar(body, "Track", new Rect(0, 9, width, 6), Accent, SurfaceInset);
-            fill.type = Image.Type.Filled;
-            fill.fillMethod = Image.FillMethod.Horizontal;
-            fill.sprite = null;
+            slider.minValue = factor == 1 ? 0 : .05f;
+            var (_, fill) = ProgressBar(body, "Track", new Rect(0, 9, width, 6), Accent, BorderFocus);
             var travel = Layer(body, "⟦operationsConsole.slider_travel⟧");
             travel.offsetMin = new Vector2(9, 0);
             travel.offsetMax = new Vector2(-9, 0);
             var knob = StatusDot(travel, "⟦operationsConsole.handle⟧", new Vector2(.5f, .5f), Vector2.zero, 18, Ink);
+            knob.rectTransform.sizeDelta = new Vector2(16, -8);
             slider.targetGraphic = knob;
             slider.handleRect = knob.rectTransform;
             var readout = Label(page, "", new Rect(SettingsControlX + width + 8, y, 48, 24), TypeScale.Body, Muted,
                 TextAnchor.MiddleRight, FontRole.Mono);
             void Show(float value)
             {
-                fill.fillAmount = value;
-                readout.text = $"{Mathf.RoundToInt(value * 100)}%";
+                fill.rectTransform.sizeDelta = new Vector2(width * slider.normalizedValue, 6);
+                readout.text = $"{Mathf.RoundToInt(value * factor * 100)}%";
             }
             slider.value = volume;
             Show(volume);
@@ -1295,35 +1410,7 @@ namespace TheLastWatch.Networking.Bootstrap
                 change(value);
                 Show(value);
             });
-            return readout;
-        }
-
-        private static readonly (string Key, string Action)[] ControlKeys =
-        {
-            ("W A S D", "⟦controls.move⟧"), ("Shift", "⟦controls.run⟧"), ("E", "⟦controls.desk⟧"),
-            ("Esc", "⟦controls.back⟧"), ("⟦controls.space_key⟧", "⟦controls.jump⟧"), ("U", "⟦controls.flashlight⟧"),
-            ("V", "⟦controls.view⟧"), ("K", "⟦controls.spotlights⟧"), ("M", "⟦controls.fog⟧"), ("Tab", "⟦controls.journal⟧")
-        };
-
-        /// <summary>Key caps in two columns, then one line per tower role: the whole "how to play" in one glance.</summary>
-        private void BuildControlsGuide(RectTransform page)
-        {
-            const float column = 306f;
-            for (var i = 0; i < ControlKeys.Length; i++)
-            {
-                var x = i / 5 * column;
-                var y = 4 + i % 5 * 36;
-                var (key, action) = ControlKeys[i];
-                var capWidth = key.Length > 3 ? 76f : 40f;
-                var cap = Card(page, "Key " + key, Vector2.up, new Vector2(x, -y), new Vector2(capWidth, 28),
-                    SurfaceElevated, BorderFocus, Spacing.RadiusMonitor);
-                MonoLabel(cap, key, new Rect(0, 0, capWidth, 28), TypeScale.Caption, Ink, TextAnchor.MiddleCenter, true);
-                Label(page, action, new Rect(x + capWidth + 12, y, column - capWidth - 24, 28), TypeScale.Body, Ink);
-            }
-            Divider(page, Vector2.up, new Vector2(0, -194), SettingsWidth - SettingsPad * 2);
-            var roles = Label(page, "⟦settings.roles⟧", new Rect(0, 204, SettingsWidth - SettingsPad * 2, 60), TypeScale.Body, Muted,
-                TextAnchor.UpperLeft);
-            roles.resizeTextForBestFit = false;
+            return slider;
         }
 
         private void ShowSettingsTab(int tab)
@@ -1396,13 +1483,15 @@ namespace TheLastWatch.Networking.Bootstrap
 
         private void Update()
         {
+            if (terminal && terminal.Blocks) return;
             var keyboard = Keyboard.current;
-            var escapePressed = keyboard?.escapeKey.wasPressedThisFrame == true;
-            if (UpdateFlood(keyboard, escapePressed)) return;
+            var escapePressed = keyboard?.escapeKey.wasPressedThisFrame == true ||
+                (!InMenu && !player.IsInterfaceOpen && WatchKeys.Down(Bind.Pause));
+            if (UpdateFlood(escapePressed)) return;
             // Esc closes the topmost popup first, before it means "back" or "pause".
             if (escapePressed && (options.gameObject.activeSelf || invite.gameObject.activeSelf))
             {
-                options.gameObject.SetActive(false);
+                CloseOptions();
                 invite.gameObject.SetActive(false);
                 escapePressed = false;
             }
@@ -1420,11 +1509,11 @@ namespace TheLastWatch.Networking.Bootstrap
                     pauseCanvasGroup.interactable = !options.gameObject.activeSelf && !invite.gameObject.activeSelf;
             }
 
-            if (!player.IsWalking && !InMenu && keyboard?.kKey.wasPressedThisFrame == true &&
+            if (!player.IsWalking && !InMenu && WatchKeys.Down(Bind.Spotlights) &&
                 !invite.gameObject.activeSelf && !options.gameObject.activeSelf)
                 ToggleSpotlight(TowerSpotlights.ToggleAll);
 
-            UpdateDevicePrompt(keyboard, escapePressed);
+            UpdateDevicePrompt(escapePressed);
 
             AttachDeskSurfaces();
             var seated = !player.IsWalking && !InMenu;
@@ -1432,7 +1521,7 @@ namespace TheLastWatch.Networking.Bootstrap
                 cinematicFocus.weight = cinematicFocusEnabled && player.IsWalking && !player.IsUsingBinoculars && !InMenu ? 1f : 0f;
             UpdateWalkingHud();
             if (seated && !deskWasSeated) EnterDesk();
-            if (seated && keyboard?.qKey.wasPressedThisFrame == true && !invite.gameObject.activeSelf &&
+            if (seated && WatchKeys.Down(Bind.Monitor) && !invite.gameObject.activeSelf &&
                 !options.gameObject.activeSelf && !fullMap.IsOpen) SwitchMonitor();
             if (seated && !Mathf.Approximately(framedAspect, observation.TargetCamera.aspect))
             {
@@ -1743,6 +1832,7 @@ namespace TheLastWatch.Networking.Bootstrap
             if (!speaker)
             {
                 speaker = new GameObject("Tower loudspeaker", typeof(AudioSource)).GetComponent<AudioSource>();
+                WatchAudio.Route(speaker, Bus.SFX);
                 speaker.transform.SetParent(transform, false);
                 speaker.spatialBlend = 1;
                 speaker.minDistance = 6;
@@ -1778,7 +1868,7 @@ namespace TheLastWatch.Networking.Bootstrap
             StartCoroutine(FadeInWorld());
             player.BeginWalking();
             invite.gameObject.SetActive(false);
-            options.gameObject.SetActive(false);
+            CloseOptions();
             player.IsInterfaceOpen = false;
         }
 
@@ -1848,10 +1938,18 @@ namespace TheLastWatch.Networking.Bootstrap
         }
 
         /// <summary>Opens the shared popup: 0 settings, 1 how to play (controls tab), 2 shift journal.</summary>
+        private void CloseOptions()
+        {
+            CancelBinding();
+            options.gameObject.SetActive(false);
+            PlayerPrefs.Save();
+        }
+
         private void ShowOptions(int page)
         {
             section = page;
             var journal = page == 2;
+            resetSettings.gameObject.SetActive(!journal);
             settingsTabStrip.gameObject.SetActive(!journal);
             settingsTabDivider.gameObject.SetActive(!journal);
             journalBody.gameObject.SetActive(journal);
@@ -1890,7 +1988,7 @@ namespace TheLastWatch.Networking.Bootstrap
             if (pause.gameObject.activeSelf) { ClosePause(); return; }
             if (lobby.gameObject.activeSelf) return;
 
-            options.gameObject.SetActive(false);
+            CloseOptions();
             invite.gameObject.SetActive(false);
             player.IsInterfaceOpen = true;
             previousCursorLock = Cursor.lockState;
@@ -1934,7 +2032,7 @@ namespace TheLastWatch.Networking.Bootstrap
             RestoreSimulation();
             pause.gameObject.SetActive(false);
             invite.gameObject.SetActive(false);
-            options.gameObject.SetActive(false);
+            CloseOptions();
             player.IsInterfaceOpen = false;
             Cursor.lockState = previousCursorLock;
             Cursor.visible = previousCursorVisible;

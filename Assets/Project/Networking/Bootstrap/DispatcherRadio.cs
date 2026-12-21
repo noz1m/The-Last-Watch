@@ -21,7 +21,6 @@ namespace TheLastWatch.Networking.Bootstrap
         public string LatestBody { get; private set; } = "⟦dispatcherRadio.channel_ready⟧";
         /// <summary>Grows by one with every new line on the channel, so a HUD can tell a new message from a repeat.</summary>
         public int MessageSerial { get; private set; }
-        public float Volume { get; set; } = .7f;
         internal bool UsesOperationsHud { get; set; }
         private AudioSource toneSource;
         private AudioClip tone;
@@ -41,10 +40,11 @@ namespace TheLastWatch.Networking.Bootstrap
                 tone = AudioClip.Create("Radio receive", samples.Length, 1, sampleRate, false);
                 tone.SetData(samples, 0);
                 toneSource = gameObject.AddComponent<AudioSource>();
+                WatchAudio.Route(toneSource, Bus.Radio);
                 toneSource.playOnAwake = false;
                 toneSource.ignoreListenerPause = true;
             }
-            toneSource.PlayOneShot(tone, Volume);
+            toneSource.PlayOneShot(tone);
         }
 
         private void OnDestroy()

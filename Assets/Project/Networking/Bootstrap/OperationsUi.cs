@@ -483,34 +483,50 @@ namespace TheLastWatch.Networking.Bootstrap
             (string Key, string Action)[] items, Color actionColor, bool shadow = false, float gap = Spacing.Xl)
         {
             var row = Rect(parent, name, anchor, position, new Vector2(0, KeyCapHeight));
-            var x = 0f;
+            var keys = new System.Collections.Generic.List<Text>();
+            var actions = new System.Collections.Generic.List<Text>();
             foreach (var (keyText, actionText) in items)
             {
-                var cap = Card(row, "Key " + keyText, Vector2.zero, new Vector2(x, 0), new Vector2(KeyCapHeight, KeyCapHeight),
+                var cap = Card(row, "Key " + keyText, Vector2.zero, Vector2.zero, new Vector2(KeyCapHeight, KeyCapHeight),
                     SurfaceElevated, BorderFocus, Spacing.RadiusMonitor);
                 var key = MonoLabel(cap, keyText, new Rect(0, 0, KeyCapHeight, KeyCapHeight), TypeScale.Caption, Ink,
                     TextAnchor.MiddleCenter, true);
                 key.resizeTextForBestFit = false;
-                var capWidth = Mathf.Max(KeyCapHeight, Mathf.Ceil(key.preferredWidth) + Spacing.L);
-                cap.sizeDelta = new Vector2(capWidth, KeyCapHeight);
-                ((RectTransform)key.transform).sizeDelta = cap.sizeDelta;
+                keys.Add(key);
                 var label = Label(row, actionText, new Rect(0, 0, 10, KeyCapHeight), TypeScale.Body, actionColor);
                 label.resizeTextForBestFit = false;
                 label.horizontalOverflow = HorizontalWrapMode.Overflow;
                 var labelRect = (RectTransform)label.transform;
                 labelRect.anchorMin = labelRect.anchorMax = labelRect.pivot = Vector2.zero;
-                var labelWidth = Mathf.Ceil(label.preferredWidth);
-                labelRect.anchoredPosition = new Vector2(x + capWidth + Spacing.S, 0);
-                labelRect.sizeDelta = new Vector2(labelWidth, KeyCapHeight);
+                actions.Add(label);
                 if (shadow)
                 {
                     var drop = label.gameObject.AddComponent<Shadow>();
                     drop.effectColor = new Color(0, 0, 0, .7f);
                     drop.effectDistance = new Vector2(1, -1);
                 }
-                x += capWidth + Spacing.S + labelWidth + gap;
             }
-            row.sizeDelta = new Vector2(Mathf.Max(0, x - gap), KeyCapHeight);
+            void Layout()
+            {
+                var x = 0f;
+                for (int i = 0; i < items.Length; i++)
+                {
+                    var key = keys[i];
+                    key.SetLocalized(WatchKeys.Hint(items[i].Key));
+                    var cap = (RectTransform)key.transform.parent;
+                    var capWidth = Mathf.Max(KeyCapHeight, Mathf.Ceil(key.preferredWidth) + Spacing.L);
+                    cap.sizeDelta = new Vector2(capWidth, KeyCapHeight);
+                    cap.anchoredPosition = new Vector2(x, 0);
+                    key.rectTransform.sizeDelta = cap.sizeDelta;
+                    var label = actions[i];
+                    var width = Mathf.Ceil(label.preferredWidth);
+                    label.rectTransform.anchoredPosition = new Vector2(x + capWidth + Spacing.S, 0);
+                    label.rectTransform.sizeDelta = new Vector2(width, KeyCapHeight);
+                    x += capWidth + Spacing.S + width + gap;
+                }
+                row.sizeDelta = new Vector2(Mathf.Max(0, x - gap), KeyCapHeight);
+            }
+            row.gameObject.AddComponent<KeyHintLayout>().Initialize(Layout);
             return row;
         }
 

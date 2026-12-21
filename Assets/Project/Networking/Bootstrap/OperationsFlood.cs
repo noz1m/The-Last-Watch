@@ -166,11 +166,11 @@ namespace TheLastWatch.Networking.Bootstrap
             DrawFlood();
         }
 
-        private bool UpdateFlood(Keyboard keyboard, bool escape)
+        private bool UpdateFlood(bool escape)
         {
             var game = root.Flood.Game;
             var open = floodLayer.gameObject.activeSelf;
-            var tab = keyboard?.tabKey.wasPressedThisFrame == true;
+            var tab = !InMenu && WatchKeys.Down(Bind.Journal);
             floodTicker.enabled = game != null && !open && !InMenu;
             if (open && (escape || tab || floodLobby && root.Session.State != GameSessionState.NotStarted))
             {

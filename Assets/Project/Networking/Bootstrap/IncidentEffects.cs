@@ -13,18 +13,70 @@ namespace TheLastWatch.Networking.Bootstrap
             public Incident Incident;
             public float Intensity = 1;
             public Vector3 Origin;
+            public readonly List<Vector3> Front = new(2);
+            public int Attempts;
         }
 
         // Several calls about the same site must not multiply its lights or sound.
         private readonly Dictionary<string, Source> sources = new();
-        private readonly Dictionary<(string sector, IncidentType type), IncidentEmitter> emitters = new();
-        private readonly Dictionary<(string sector, IncidentType type), float> targets = new();
-        private readonly List<(string sector, IncidentType type)> expired = new();
+        private readonly Dictionary<(string sector, IncidentType type, int index), IncidentEmitter> emitters = new();
+        private readonly Dictionary<(string sector, IncidentType type, int index), float> targets = new();
+        private readonly List<(string sector, IncidentType type, int index)> expired = new();
         private readonly List<string> obsolete = new();
         private GameCompositionRoot root;
         private Material[] materials;
         private AudioClip crackle, hiss;
         private float refresh;
+        private ReserveWildlifeHabitat habitat;
+        private WindZone wind;
+        private double deadline;
+
+        private void Start()
+        {
+            habitat = FindAnyObjectByType<ReserveWildlifeHabitat>();
+            wind = FindAnyObjectByType<WindZone>();
+            deadline = TryGetComponent<IncidentSimulationController>(out var clock)
+                ? clock.IncidentDeadline.TotalSeconds : IncidentSimulationController.DefaultIncidentDeadline.TotalSeconds;
+        }
+
+        internal bool Extinguished(Incident incident) =>
+            sources.TryGetValue(incident.Id, out var source) && source.Intensity <= 0;
+
+        internal int BurningPoints(string sector)
+        {
+            int count = 0;
+            foreach (var source in sources.Values)
+                if (source.Incident.SectorId == sector && source.Incident.Type == IncidentType.Fire &&
+                    source.Incident.Status != IncidentStatus.Resolved && source.Intensity > 0)
+                    count = Mathf.Max(count, 1 + source.Front.Count);
+            return count;
+        }
+
+        // Use the replicated incident clock. One response covers the entire local front.
+        private void Spread(Source source)
+        {
+            var call = source.Incident;
+            if (call.Type != IncidentType.Fire || !call.WasEscalated || source.Intensity < 1 ||
+                source.Attempts >= 2 || call.Age.TotalSeconds < deadline + 15 * source.Attempts) return;
+            var direction = wind && wind.windMain > 0 ? wind.transform.forward : new Vector3(.72f, 0, .15f);
+            direction.y = 0;
+            if (direction.sqrMagnitude < .01f) direction = Vector3.right;
+            direction.Normalize();
+            var from = source.Front.Count == 0 ? source.Origin : source.Front[0];
+            var terrain = Terrain.activeTerrain;
+            source.Attempts++;
+            // Try nearby dry ground downwind, then either flank. Never jump a water cell.
+            for (int i = 0; i < 7; i++)
+            {
+                var step = Quaternion.Euler(0, ((i+1)/2) * (i%2 == 0 ? -30 : 30), 0) * direction;
+                var point = from + step * 4;
+                if (habitat && (!habitat.IsWalkable(point) || !habitat.IsWalkable(from + step * 2))) continue;
+                if (terrain) point.y = terrain.SampleHeight(point) + terrain.transform.position.y;
+                if (Mathf.Abs(point.y - from.y) > 2 || (point - source.Origin).sqrMagnitude < 15) continue;
+                source.Front.Add(point);
+                break;
+            }
+        }
 
         private void Awake() => root = GetComponent<GameCompositionRoot>();
 
@@ -112,9 +164,15 @@ namespace TheLastWatch.Networking.Bootstrap
             p = point ? point.position : landmark.transform.position;
             // The vehicle pivot is underneath its chassis and the gate pivot inside the barrier.
             // Move the physical source and the crew's intervention point together.
-            if (!point && incident.SectorId == ReserveSectors.RangerBase)
+            if (fire && (!point || Vector3.ProjectOnPlane(p - landmark.transform.position, Vector3.up).sqrMagnitude < 36))
+            {
+                // A campfire can share the beacon's XZ even when their heights differ.
+                p = landmark.transform.position + new Vector3(7, 0, 4);
+                point = null;
+            }
+            else if (!point && incident.SectorId == ReserveSectors.RangerBase)
                 p += new Vector3(-3.55f,0,-1.2f);
-            if (!point && incident.SectorId == ReserveSectors.WestAccessRoad)
+            else if (!point && incident.SectorId == ReserveSectors.WestAccessRoad)
                 p += Vector3.back*2.8f;
             if (incident.Type == IncidentType.LostTourist)
             {
@@ -128,7 +186,10 @@ namespace TheLastWatch.Networking.Bootstrap
 
         internal bool Cleared(Incident incident)
         {
-            if (!emitters.ContainsKey((incident.SectorId, incident.Type))) return true;
+            bool active = false;
+            foreach (var key in emitters.Keys)
+                if (key.sector == incident.SectorId && key.type == incident.Type) active = true;
+            if (!active) return true;
             // A separate call sharing the same plume must not block the completed crew.
             foreach (var source in sources.Values)
                 if (source.Incident.Id != incident.Id && source.Incident.SectorId == incident.SectorId &&
@@ -155,37 +216,20 @@ namespace TheLastWatch.Networking.Bootstrap
             }
 #endif
             foreach (var id in obsolete) sources.Remove(id);
+            foreach (var source in sources.Values) Spread(source);
         }
 
         private void Update()
         {
             float dt = Time.deltaTime;
             refresh -= dt;
-            if (refresh <= 0) { Sync(); refresh = .2f; }
+            if (refresh <= 0) { Sync(); refresh = .5f; }
             targets.Clear();
             foreach (var source in sources.Values)
             {
                 if (source.Intensity <= 0 || source.Incident.Status == IncidentStatus.Resolved) continue;
-                var key = (source.Incident.SectorId, source.Incident.Type);
-                targets.TryGetValue(key, out float current);
-                targets[key] = Mathf.Max(current, source.Intensity);
-                if (emitters.ContainsKey(key)) continue;
-                bool fire = source.Incident.Type == IncidentType.Fire;
-                if (materials == null)
-                {
-                    var shader = Resources.Load<Shader>("IncidentPlume");
-                    materials = new Material[3];
-                    for (int i = 0; i < materials.Length; i++)
-                    {
-                        materials[i] = new Material(shader);
-                        materials[i].SetFloat("_Mode", i);
-                    }
-                }
-                if (fire && !crackle) crackle = Synthesize(true);
-                if (!fire && !hiss) hiss = Synthesize(false);
-                var origin = source.Origin + Vector3.up * (fire ? .85f : 1.22f);
-                int layer = source.Incident.SectorId == ReserveSectors.ForestLake ? LayerMask.NameToLayer("LakeCCTV") : 0;
-                emitters.Add(key, new IncidentEmitter(transform, origin, fire, materials, fire ? crackle : hiss, layer));
+                Target(source, 0, source.Origin);
+                for (int i = 0; i < source.Front.Count; i++) Target(source, i + 1, source.Front[i]);
             }
             expired.Clear();
             foreach (var pair in emitters)
@@ -198,6 +242,30 @@ namespace TheLastWatch.Networking.Bootstrap
                 emitters[key].Dispose();
                 emitters.Remove(key);
             }
+        }
+
+        private void Target(Source source, int index, Vector3 point)
+        {
+            var key = (source.Incident.SectorId, source.Incident.Type, index);
+            targets.TryGetValue(key, out float current);
+            targets[key] = Mathf.Max(current, source.Intensity);
+            if (emitters.ContainsKey(key)) return;
+            bool fire = source.Incident.Type == IncidentType.Fire;
+            if (materials == null)
+            {
+                var shader = Resources.Load<Shader>("IncidentPlume");
+                materials = new Material[3];
+                for (int i = 0; i < materials.Length; i++)
+                {
+                    materials[i] = new Material(shader);
+                    materials[i].SetFloat("_Mode", i);
+                }
+            }
+            if (fire && !crackle) crackle = Synthesize(true);
+            if (!fire && !hiss) hiss = Synthesize(false);
+            var origin = point + Vector3.up * (fire ? .85f : 1.22f);
+            int layer = source.Incident.SectorId == ReserveSectors.ForestLake ? LayerMask.NameToLayer("LakeCCTV") : 0;
+            emitters.Add(key, new IncidentEmitter(transform, origin, fire, materials, fire ? crackle : hiss, layer, index != 0));
         }
 
         // Original mono loops: low rumble and short random transients, or modulated high-pass noise.

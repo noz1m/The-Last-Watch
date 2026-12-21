@@ -85,7 +85,7 @@ namespace TheLastWatch.Networking.Bootstrap
                     case BlackoutEvent.Restore: RestoreMainPower(); break;
                 }
             }
-            if ((Application.isEditor || Debug.isDebugBuild) && Keyboard.current?.f9Key.wasPressedThisFrame == true)
+            if ((!player || !player.Terminal || !player.Terminal.Blocks) && (Application.isEditor || Debug.isDebugBuild) && Keyboard.current?.f9Key.wasPressedThisFrame == true)
             {
                 if (IsBlackout) RestoreMainPower();
                 else TriggerBlackout();

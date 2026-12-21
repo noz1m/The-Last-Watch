@@ -19,7 +19,7 @@ namespace TheLastWatch.Networking.Bootstrap
         {
             string[] colors = { "D25A29","247778","C49B39","45659A","923F4A","60804C",
                 "27333D","352720","D59A71","915E43","4F483E","181F26","DAD2B7","725034",
-                "E43A18","E6F680","F4F2DD","137887","19314F","F0AB21" };
+                "E43A18","E6F680","F4F2DD","137887","19314F","F0AB21","C72B30" };
             texture = new Texture2D(colors.Length, 1, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
             for (int i = 0; i < colors.Length; i++)
             {
@@ -80,8 +80,8 @@ namespace TheLastWatch.Networking.Bootstrap
             bool responder = uniform != Uniform.Visitor;
             if (responder)
             {
-                coat = uniform == Uniform.Fire ? 14 : uniform == Uniform.Medical ? 17 : 18;
-                pants = uniform == Uniform.Medical ? 17 : 18;
+                coat = uniform == Uniform.Fire ? 14 : uniform == Uniform.Medical ? 20 : 18;
+                pants = 18;
             }
             hips = Joint(root, "Pelvis", 0, .92f);
             chest = Joint(hips, "Spine", 0, .06f);
@@ -99,6 +99,15 @@ namespace TheLastWatch.Networking.Bootstrap
                 int stripe = uniform == Uniform.Medical ? 16 : 15;
                 Part(head, shell, 0, (.136f,.15f,.16f), (.155f,.15f,.16f), (.16f,.126f,.14f),
                     (.245f,.108f,.12f), (.287f,.061f,.067f));
+                // Helmet band, torch, belt, harness radio and aerial share the skinned palette.
+                Part(head, 11, 0, (.171f,.129f,.144f), (.2f,.124f,.138f));
+                Part(head, 11, .136f, (.163f,.042f,.02f), (.21f,.042f,.02f));
+                Part(head, 16, .154f, (.17f,.025f,.01f), (.202f,.025f,.01f));
+                Part(chest, 11, 0, (-.012f,.207f,.156f), (.036f,.205f,.153f));
+                var radio = Joint(chest, "Shoulder radio", -.128f,.268f,.142f);
+                Part(radio, 11, 0, (0,.041f,.027f), (.123f,.041f,.027f), (.13f,.034f,.021f));
+                Part(radio, 11, 0, (.129f,.006f,.006f), (.214f,.004f,.004f));
+                Part(radio, 12, .027f, (.074f,.026f,.004f), (.1f,.026f,.004f));
                 Part(chest, stripe, 0, (.057f,.198f,.15f), (.105f,.19f,.144f));
                 Part(chest, stripe, 0, (.298f,.225f,.152f), (.333f,.226f,.157f));
                 Part(chest, coat, -.291f, (.095f,.128f,.052f), (.295f,.128f,.052f));
@@ -127,6 +136,13 @@ namespace TheLastWatch.Networking.Bootstrap
                 float s = i * 2 - 1;
                 var strap = Joint(chest, "Strap", s * .135f, 0);
                 Part(strap, 10, .102f, (.05f,.02f,.022f), (.35f,.028f,.042f), (.45f,.023f,.033f));
+                if (responder)
+                {
+                    Part(strap, 15, .143f, (.18f,.02f,.009f), (.28f,.021f,.009f));
+                    var pouch = Joint(hips, "Utility pouch", s*.184f,.015f,.028f);
+                    Part(pouch, 11, 0, (-.072f,.044f,.064f), (.054f,.048f,.068f));
+                    Part(pouch, 10, 0, (.024f,.052f,.072f), (.065f,.052f,.072f));
+                }
                 thighs[i] = Joint(hips, "Thigh", s * .098f, 0);
                 calves[i] = Joint(thighs[i], "Knee", 0, -.415f);
                 boots[i] = Joint(calves[i], "Ankle", 0, -.415f);

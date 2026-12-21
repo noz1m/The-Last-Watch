@@ -43,6 +43,7 @@ namespace TheLastWatch.Networking.Bootstrap
 
         private void Awake()
         {
+            if (notificationSource) WatchAudio.Route(notificationSource, Bus.UI);
             root = FindAnyObjectByType<GameCompositionRoot>();
             coop = root == null ? null : root.GetComponent<ReserveCoopSession>();
             if (teamPicker != null) teamPicker.Bind(Refresh);

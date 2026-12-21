@@ -54,6 +54,9 @@ namespace TheLastWatch.Networking.Bootstrap
         public bool IsUsingBinoculars => activeBinoculars;
 
         public bool IsInterfaceOpen { get; set; }
+        internal float LookSpeed = 1;
+        internal bool InvertY;
+        private Vector2 Look(Vector2 delta) => new Vector2(delta.x, InvertY ? -delta.y : delta.y) * LookSpeed;
         public bool IsWalking { get; private set; }
         internal event System.Action DeskEntered;
         internal bool HasLeftDesk { get; private set; }
@@ -66,6 +69,7 @@ namespace TheLastWatch.Networking.Bootstrap
 
         internal void MoveToTower(Transform tower, bool keepWalking = false)
         {
+            SetFlight(false);
             CancelPowerSwitch();
             ExitBinoculars();
             deskPosition = tower.Find("Desk interaction point");
@@ -137,6 +141,7 @@ namespace TheLastWatch.Networking.Bootstrap
 
         private void OnDisable()
         {
+            SetFlight(false);
             CancelPowerSwitch();
             ExitBinoculars();
             if (IsWalking) SetCursorCaptured(false);
@@ -170,7 +175,7 @@ namespace TheLastWatch.Networking.Bootstrap
 
         public bool TryUseDesk()
         {
-            if (!IsWalking || IsUsingBinoculars || IsOperatingSwitch || !IsNearDesk()) return false;
+            if (Flying || !IsWalking || IsUsingBinoculars || IsOperatingSwitch || !IsNearDesk()) return false;
 
             IsWalking = false;
             hasUsedDesk = true;
@@ -211,13 +216,14 @@ namespace TheLastWatch.Networking.Bootstrap
         private void Update()
         {
             var keys = Keyboard.current;
-            if (IsInterfaceOpen || keys?.escapeKey.wasPressedThisFrame == true) return;
+            if ((Terminal && Terminal.Blocks) || IsInterfaceOpen || WatchKeys.Down(Bind.Pause) || keys?.escapeKey.wasPressedThisFrame == true) return;
             if (!IsWalking)
             {
                 // E always stands up; Esc is "back" inside the monitors (OperationsConsole).
-                if (keys?.eKey.wasPressedThisFrame == true) BeginWalking();
+                if (WatchKeys.Down(Bind.Use)) BeginWalking();
                 return;
             }
+            if (Flying) { Fly(); return; }
             if (IsOperatingSwitch)
             {
                 // The throw owns body, view and hands until the hand lets go; mouse and keys wait.
@@ -227,15 +233,15 @@ namespace TheLastWatch.Networking.Bootstrap
 
             if (IsUsingBinoculars)
             {
-                if (keys?.eKey.wasPressedThisFrame == true)
+                if (WatchKeys.Down(Bind.Use))
                     ExitBinoculars();
                 else AimBinoculars(Mouse.current);
                 return;
             }
-            if (keys != null && keys.eKey.wasPressedThisFrame && (TryUseBinoculars() || TryUseDesk())) return;
-            if (keys?.spaceKey.wasPressedThisFrame == true) jumpBuffer = .13f;
-            if (keys?.uKey.wasPressedThisFrame == true) ToggleFlashlight();
-            if (keys?.vKey.wasPressedThisFrame == true) TogglePerspective();
+            if (WatchKeys.Down(Bind.Use) && (TryUseBinoculars() || TryUseDesk())) return;
+            if (WatchKeys.Down(Bind.Jump)) jumpBuffer = .13f;
+            if (WatchKeys.Down(Bind.Flashlight)) ToggleFlashlight();
+            if (WatchKeys.Down(Bind.View)) TogglePerspective();
             var mouse = Mouse.current;
             var captured = Cursor.lockState == CursorLockMode.Locked;
             if (!captured && mouse != null && mouse.leftButton.wasPressedThisFrame)
@@ -247,24 +253,18 @@ namespace TheLastWatch.Networking.Bootstrap
             Vector2 movement = Vector2.zero;
             if (captured && mouse != null)
             {
-                var delta = mouse.delta.ReadValue();
+                var delta = Look(mouse.delta.ReadValue());
                 yaw += delta.x * 0.11f;
                 pitch = Mathf.Clamp(pitch - delta.y * 0.11f, -78f, 78f);
                 transform.rotation = Quaternion.Euler(0f, yaw, 0f);
             }
-            if (captured && keys != null)
-            {
-                movement.x = (keys.dKey.isPressed || keys.rightArrowKey.isPressed ? 1 : 0) -
-                    (keys.aKey.isPressed || keys.leftArrowKey.isPressed ? 1 : 0);
-                movement.y = (keys.wKey.isPressed || keys.upArrowKey.isPressed ? 1 : 0) -
-                    (keys.sKey.isPressed || keys.downArrowKey.isPressed ? 1 : 0);
-            }
-
-            Move(movement, Time.deltaTime, keys != null && keys.shiftKey.isPressed);
+            if (captured) movement = WatchKeys.Movement;
+            Move(movement, Time.deltaTime, WatchKeys.Held(Bind.Run));
         }
 
         private void LateUpdate()
         {
+            if (Terminal && Terminal.Blocks) return;
             if (IsWalking && !IsInterfaceOpen) PositionCamera(Time.unscaledDeltaTime);
             UpdateFlashlightView(IsInterfaceOpen ? 0f : Time.deltaTime);
             UpdateSwitchHandView();
@@ -281,7 +281,7 @@ namespace TheLastWatch.Networking.Bootstrap
 
         public void Move(Vector2 input, float elapsed, bool sprint = false)
         {
-            if (!IsWalking || IsUsingBinoculars || elapsed <= 0f) return;
+            if (Flying || !IsWalking || IsUsingBinoculars || elapsed <= 0f) return;
 
             input = Vector2.ClampMagnitude(input, 1f);
             var direction = transform.right * input.x + transform.forward * input.y;
@@ -378,7 +378,7 @@ namespace TheLastWatch.Networking.Bootstrap
             }
             var eye = transform.position + Vector3.up * (EyeHeight - landingOffset);
             var rotation = Quaternion.Euler(pitch, yaw, 0f);
-            if (!IsThirdPerson)
+            if (Flying || !IsThirdPerson)
             {
                 playerCamera.transform.SetPositionAndRotation(eye, rotation);
                 return;
@@ -438,7 +438,7 @@ namespace TheLastWatch.Networking.Bootstrap
         {
             if (mouse == null) return;
             var sensitivity = .085f * binocularZoom / 55f;
-            var movement = mouse.delta.ReadValue();
+            var movement = Look(mouse.delta.ReadValue());
             binocularTargetYaw = binocularHeading + Mathf.Clamp(
                 Mathf.DeltaAngle(binocularHeading, binocularTargetYaw) + movement.x * sensitivity, -70f, 70f);
             binocularTargetPitch = Mathf.Clamp(binocularTargetPitch - movement.y * sensitivity, -28f, 42f);

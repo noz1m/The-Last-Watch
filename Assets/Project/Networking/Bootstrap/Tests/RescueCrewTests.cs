@@ -54,7 +54,7 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                     float timeout = Time.realtimeSinceStartup + 48;
                     while (call.Status != IncidentStatus.Resolved && Time.realtimeSinceStartup < timeout)
                     {
-                        string status = root.Teams.Status(call.Id);
+                        string status = LocalizationManager.Resolve(root.Teams.Status(call.Id));
                         if (!worked && status != null && status.StartsWith("Работа") && status != "Работа 0%")
                         {
                             worked = true;

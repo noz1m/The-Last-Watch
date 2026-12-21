@@ -50,7 +50,7 @@ namespace TheLastWatch.Networking.Bootstrap
 
         private void SetKeyPrompt(Text key, Text action, string keyText, string actionText)
         {
-            key.SetLocalized(keyText);
+            key.SetLocalized(WatchKeys.Hint(keyText));
             action.SetLocalized(actionText);
             if (promptLayout.TryGetValue(action, out var laidOut) && laidOut.Key == key.text && laidOut.Action == action.text)
                 return;

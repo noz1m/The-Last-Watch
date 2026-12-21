@@ -7,7 +7,7 @@ using static TheLastWatch.Networking.Bootstrap.OperationsUi;
 namespace TheLastWatch.Networking.Bootstrap
 {
     /// <summary>
-    /// Monitor A2 as a recorder: an even 4×3 wall of every channel (the last cell is the recorder status), and one
+    /// Monitor A2 as a recorder: an even 6×4 wall of every channel (the last cell is the recorder status), and one
     /// channel at a time at exactly 16:9 with an on-screen display: camera, sector, ● REC, timecode and signal state.
     /// The wall draws only thumbnails and the single view only its HD feed, so the two never compete for the camera.
     /// </summary>
@@ -24,9 +24,9 @@ namespace TheLastWatch.Networking.Bootstrap
             public Text AlertText;
         }
 
-        private const int WallColumns = 4;
-        private const int WallRows = 3;
-        private static readonly Vector2 WallTileSize = new(302f, 170f);
+        private const int WallColumns = 6;
+        private const int WallRows = 4;
+        private static readonly Vector2 WallTileSize = new(198f, 111.375f);
         private const float WallGap = 8f;
         private const float WallLeft = 24f;
         private const float WallTop = 72f;
@@ -151,7 +151,7 @@ namespace TheLastWatch.Networking.Bootstrap
             var barFill = bar.gameObject.AddComponent<Image>();
             barFill.color = new Color(0, 0, 0, .55f);
             barFill.raycastTarget = false;
-            tile.Caption = Label(bar, "", new Rect(Spacing.S, 0, WallTileSize.x - Spacing.L, 26), TypeScale.Body, Ink, TextAnchor.MiddleLeft, FontRole.Medium);
+            tile.Caption = Label(bar, "", new Rect(Spacing.S, 0, WallTileSize.x - Spacing.L, 26), TypeScale.Caption, Ink, TextAnchor.MiddleLeft, FontRole.Medium);
             (tile.Alert, tile.AlertText) = Badge(card, "", new Rect(Spacing.S, Spacing.S, 180, 22), new Color(0, 0, 0, .65f), Warning);
             tile.Alert.gameObject.name = "Alert";
             tile.Button = card.gameObject.AddComponent<Button>();
@@ -160,18 +160,22 @@ namespace TheLastWatch.Networking.Bootstrap
             tile.Button.targetGraphic = surface;
             tile.Button.transition = Selectable.Transition.None;
             tile.Button.onClick.AddListener(() => OpenChannel(channel));
+            tile.Caption.SetLocalized($"{channel + 1:00}   {ChannelName(channel)}");
+            tile.Caption.resizeTextForBestFit = true;
+            tile.Caption.resizeTextMaxSize = tile.Caption.fontSize;
+            tile.Caption.resizeTextMinSize = 10;
             return tile;
         }
 
         private void BuildStatusCell(Vector2 position)
         {
-            var card = Card(wall, "Recorder status", Vector2.up, new Vector2(position.x, -position.y), WallTileSize, Surface, BorderSubtle, Spacing.RadiusMonitor);
+            var card = Card(wall, "Recorder status", Vector2.up, new Vector2(position.x, -position.y), new Vector2(WallTileSize.x * 2 + WallGap, WallTileSize.y), Surface, BorderSubtle, Spacing.RadiusMonitor);
             Label(card, "⟦surveillanceMonitor.recorder⟧", new Rect(Spacing.L, Spacing.M, 260, 18), TypeScale.Caption, Muted, TextAnchor.MiddleLeft, FontRole.SemiBold);
             statusRecDot = StatusDot(card, "REC", Vector2.up, new Vector2(Spacing.L, -43), 10, Danger);
             Label(card, "⟦surveillanceMonitor.recording⟧", new Rect(Spacing.L + 18, 36, 250, 24), TypeScale.Body, Ink);
-            statusSignal = Label(card, "", new Rect(Spacing.L, 62, 270, 24), TypeScale.Body, Ink);
-            statusAlerts = Label(card, "", new Rect(Spacing.L, 88, 270, 40), TypeScale.Body, Muted, TextAnchor.UpperLeft);
-            Label(card, "⟦surveillanceMonitor.wall_hint⟧", new Rect(Spacing.L, 128, 270, 34), TypeScale.Caption, Muted, TextAnchor.UpperLeft);
+            statusSignal = Label(card, "", new Rect(Spacing.L, 62, 175, 24), TypeScale.Body, Ink);
+            statusAlerts = Label(card, "", new Rect(200, 12, 194, 40), TypeScale.Body, Muted, TextAnchor.UpperLeft);
+            Label(card, "⟦surveillanceMonitor.wall_hint⟧", new Rect(200, 56, 194, 48), TypeScale.Caption, Muted, TextAnchor.UpperLeft);
         }
 
         /// <summary>Opens one channel full screen (a wall tile, the A1 «Камера сектора», the captures).</summary>
@@ -234,7 +238,6 @@ namespace TheLastWatch.Networking.Bootstrap
                 tile.Video.texture = rendered ? feeds[tile.Channel] : null;
                 tile.Video.color = rendered ? Color.white : Color.black;
                 tile.NoSignal.gameObject.SetActive(!rendered);
-                tile.Caption.SetLocalized($"{tile.Channel + 1:00}   {ChannelName(tile.Channel)}");
                 var alert = Alert(tile.Channel);
                 tile.Alert.gameObject.SetActive(alert);
                 if (alert)

@@ -18,6 +18,101 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
     public sealed class CompositionRootPlayModeTests
     {
 #if UNITY_EDITOR
+        // The scene's parked vehicles have no motor. Exercise the real terrain and deck
+        // colliders with a suspended 1.5 t test car, including the transitions at both ends.
+        static void DriveAcross(Transform span, Vector3 start, Vector3 dir, float half)
+        {
+            var car = new GameObject("Bridge suspension test");
+            var mode = Physics.simulationMode;
+            try
+            {
+                Physics.simulationMode = SimulationMode.Script;
+                car.transform.SetPositionAndRotation(start + Vector3.up * .55f, Quaternion.LookRotation(dir));
+                var body = car.AddComponent<Rigidbody>();
+                body.mass = 1500;
+                var box = car.AddComponent<BoxCollider>();
+                box.size = new Vector3(2, 1.3f, 4.5f);
+                box.center = Vector3.up * .48f;
+                body.centerOfMass = Vector3.zero;
+                var wheels = new WheelCollider[4];
+                for (int i = 0; i < wheels.Length; i++)
+                {
+                    var axle = new GameObject("Wheel").transform;
+                    axle.SetParent(car.transform, false);
+                    axle.localPosition = new Vector3(i % 2 == 0 ? -.85f : .85f, 0, i < 2 ? 1.4f : -1.4f);
+                    var wheel = wheels[i] = axle.gameObject.AddComponent<WheelCollider>();
+                    wheel.radius = .36f;
+                    wheel.suspensionDistance = .32f;
+                    wheel.mass = 25;
+                }
+                Physics.SyncTransforms();
+                for (int i = 0; i < 600; i++)
+                {
+                    float lateral = Vector3.Dot(body.position - span.position, car.transform.right);
+                    float heading = Vector3.SignedAngle(car.transform.forward, dir, Vector3.up);
+                    wheels[0].steerAngle = wheels[1].steerAngle = Mathf.Clamp(heading - 4 * lateral, -10, 10);
+                    foreach (var wheel in wheels)
+                        wheel.motorTorque = i < 25 ? 0 : Mathf.Clamp((8 - body.linearVelocity.magnitude) * 140, 0, 480);
+                    Physics.Simulate(.02f);
+                    if (Vector3.Dot(body.position - span.position, dir) > half + 4)
+                    {
+                        Assert.IsTrue(wheels.Any(wheel => wheel.isGrounded), span.name);
+                        return;
+                    }
+                }
+                Assert.Fail(span.name + " test car stopped at " + body.position);
+            }
+            finally
+            {
+                Physics.simulationMode = mode;
+                Object.DestroyImmediate(car);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator WalkReserveBridges()
+        {
+            const string path = "Assets/Scenes/LastWatchPrototype.unity";
+            typeof(WorldAutoLoadController).GetField("freshScenePath", BindingFlags.Static | BindingFlags.NonPublic)
+                .SetValue(null, path);
+            yield return SceneManager.LoadSceneAsync(path, LoadSceneMode.Additive);
+            var scene = SceneManager.GetSceneByPath(path);
+            AsyncOperation unload;
+            try
+            {
+                yield return null;
+                var player = Object.FindAnyObjectByType<TowerPlayerController>();
+                player.BeginWalking();
+                var terrain = Terrain.activeTerrain;
+                int crossed = 0;
+                foreach (Transform span in GameObject.Find("Bridges").transform)
+                {
+                    if (!span.name.StartsWith("Footbridge_") && !span.name.StartsWith("Bridge_")) continue;
+                    float half = span.Find("Deck").localScale.z * .5f;
+                    foreach (int sign in new[] { -1, 1 })
+                    {
+                        var dir = span.forward * sign;
+                        var start = span.position - dir * (half + 6);
+                        start.y = terrain.SampleHeight(start) + terrain.GetPosition().y + .1f;
+                        player.Teleport(start, Quaternion.LookRotation(dir).eulerAngles.y, 0);
+                        for (int i = 0; i < 1200; i++)
+                        {
+                            player.Move(Vector2.up, .02f);
+                            if (Vector3.Dot(player.transform.position - span.position, dir) >= half + 5) break;
+                            Assert.Greater(player.transform.position.y, span.position.y - 2, span.name);
+                            Assert.Less(i, 1199, span.name + " blocked at " + player.transform.position);
+                        }
+                        player.Teleport(start - dir * 5, 0, 0);
+                        DriveAcross(span, start, dir, half);
+                        crossed++;
+                    }
+                }
+                Assert.AreEqual(10, crossed);
+            }
+            finally { unload = SceneManager.UnloadSceneAsync(scene); }
+            yield return unload;
+        }
+
         [UnityTest]
         public IEnumerator LakePostsCoverRelocatedClearingBehindForest()
         {
@@ -61,14 +156,14 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                     float angle = ch.FindPropertyRelative("fieldOfView").floatValue;
                     lenses.Add((mount, Mathf.Tan(angle * Mathf.Deg2Rad * .5f)));
                 }
-                Assert.AreEqual(2, lenses.Count);
+                Assert.AreEqual(4, lenses.Count);
                 // Include the perimeter beyond the 78.56 m wide tent and parking area.
                 var footprint = new Bounds(camp.position, new Vector3(84, 0, 50));
                 var playerView = GameObject.Find("Prototype-Camera").GetComponent<Camera>();
                 var feed = (Camera)recorder.FindProperty("feedCamera").objectReferenceValue;
                 var layer = LayerMask.NameToLayer("LakeCCTV");
                 Assert.GreaterOrEqual(layer, 0);
-                Assert.Zero(playerView.cullingMask & (1 << layer));
+                Assert.NotZero(playerView.cullingMask & (1 << layer));
                 Assert.AreNotEqual(0, feed.cullingMask & (1 << layer));
                 foreach (var part in camp.GetComponentsInChildren<Renderer>(true))
                     Assert.AreEqual(layer, part.gameObject.layer, part.name);
@@ -343,7 +438,7 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
         }
 
         [UnityTest]
-        public IEnumerator ObserverHasElevenChannelsAndSouthHasTracking()
+        public IEnumerator ObserverHasTwentyTwoChannelsAndSouthHasTracking()
         {
             const string path = "Assets/Scenes/LastWatchPrototype.unity";
             typeof(WorldAutoLoadController).GetField("freshScenePath", BindingFlags.Static | BindingFlags.NonPublic)
@@ -401,9 +496,9 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 GameObject.Find("Камеры заповедника").GetComponent<Button>().onClick.Invoke();
                 var posts = GameObject.Find("Reserve security cameras").transform;
                 var feed = GameObject.Find("Reserve-CCTV-Camera").GetComponent<Camera>();
-                Assert.That(monitor.ChannelCount, Is.EqualTo(11));
+                Assert.That(monitor.ChannelCount, Is.EqualTo(24));
                 Assert.That(Object.FindAnyObjectByType<GameCompositionRoot>().Sectors.Sectors, Has.Count.EqualTo(9));
-                Assert.That(posts.childCount, Is.EqualTo(13));
+                Assert.That(posts.childCount, Is.EqualTo(26));
                 foreach (Transform post in posts)
                 {
                     Assert.That(post.Find("Camera pole").GetComponent<MeshRenderer>(), Is.Not.Null);
@@ -594,7 +689,7 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 Assert.That(shaft.enabled, Is.False);
                 Assert.That(lake.sharedMaterial, Is.Not.SameAs(dayWater));
                 Assert.That(northLake.sharedMaterial, Is.Not.SameAs(northDayWater));
-                Assert.That(northLake.sharedMaterial, Is.Not.SameAs(lake.sharedMaterial));
+                Assert.That(northLake.sharedMaterial, Is.SameAs(lake.sharedMaterial));
                 Assert.That(northLake.sharedMaterial.GetFloat("_GlintStrength"), Is.LessThan(.03f));
                 CheckWeather(true);
                 Object.FindAnyObjectByType<ReserveWeather>().SetRaining(false);
@@ -692,6 +787,7 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
             var scene = SceneManager.GetSceneByPath(path);
             var previousScene = SceneManager.GetActiveScene();
             SceneManager.SetActiveScene(scene);
+            var previousStep = Time.captureDeltaTime;
             var settings = InputSystem.settings;
             var backgroundBehavior = settings.backgroundBehavior;
             settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
@@ -740,6 +836,8 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 Assert.That(player.IsGrounded, Is.True);
                 player.TogglePerspective();
                 var character = player.GetComponentInChildren<Animator>();
+                // Keep a slow editor frame from skipping the jump apex.
+                Time.captureDeltaTime = 1f / 60f;
                 var startY = player.transform.position.y;
                 var highest = startY;
                 var sawJumpAnimation = false;
@@ -752,6 +850,7 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                     sawJumpAnimation |= character.GetCurrentAnimatorStateInfo(0).IsName("Jump");
                 } while ((highest == startY || !player.IsGrounded) && Time.unscaledTime < jumpDeadline);
                 InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+                Time.captureDeltaTime = previousStep;
                 Assert.That(highest - startY, Is.GreaterThan(.5f));
                 Assert.That(player.IsGrounded, Is.True);
                 Assert.That(sawJumpAnimation, Is.True);
@@ -773,8 +872,16 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
                 var nightFixtures = tower.transform.Find("Night station fixtures");
                 var firstPendant = nightFixtures.Find("Pendant warm pool").GetComponent<Light>();
                 var secondPendant = nightFixtures.Find("Second pendant/Pendant warm pool").GetComponent<Light>();
-                Assert.That(Vector3.Distance(firstPendant.transform.position, secondPendant.transform.position), Is.GreaterThan(4f));
-                Assert.That(Vector3.Angle(firstPendant.transform.forward, secondPendant.transform.forward), Is.GreaterThan(30f));
+                Assert.That(Vector3.Distance(firstPendant.transform.position, secondPendant.transform.position), Is.EqualTo(3.92f).Within(.01f));
+                foreach (var lamp in new[] { firstPendant, secondPendant })
+                {
+                    Assert.IsTrue(lamp.isActiveAndEnabled && lamp.intensity > 0);
+                    var glass = lamp.transform.parent.Find("Pendant diffuser").GetComponent<Renderer>();
+                    Assert.That(Vector3.Dot(lamp.transform.forward, Vector3.down), Is.GreaterThan(.999f));
+                    Assert.Less(Vector3.Distance(lamp.transform.position, glass.transform.position), .06f);
+                    Assert.AreEqual(LightShadows.None, lamp.shadows);
+                    Assert.IsTrue(glass.enabled && glass.sharedMaterial.IsKeywordEnabled("_EMISSION"));
+                }
 
                 Assert.That(GameObject.Find("Подсказка устройства"), Is.Null);
                 yield return Press(Key.K);
@@ -805,7 +912,7 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
 
                 StandIn("Radio interaction");
                 yield return Press(Key.R);
-                Assert.That(radio.LatestMessage, Does.Contain("Принято."));
+                Assert.That(radio.LatestMessage, Does.Contain("⟦dispatcherRadio.copy_loud_and_clear⟧"));
                 StandIn("Receiver interaction");
                 yield return Press(Key.T);
                 Assert.That(GameObject.Find("Сообщение рации").transform.Find("Body").GetComponent<Text>().SourceText(),
@@ -813,9 +920,9 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
 
                 StandIn("Radio patch panel interaction");
                 yield return Press(Key.R);
-                Assert.That(radio.LatestMessage, Does.Not.Contain("Пост на связи"));
+                Assert.That(radio.LatestMessage, Does.Not.Contain("⟦dispatcherRadio.post_online_"));
                 yield return Press(Key.Y);
-                Assert.That(radio.LatestMessage, Does.Contain("Пост на связи"));
+                Assert.That(radio.LatestMessage, Does.Contain("⟦dispatcherRadio.post_online_"));
 
                 StandIn("Binocular interaction");
                 yield return null;
@@ -844,6 +951,7 @@ namespace TheLastWatch.Networking.Bootstrap.Tests
             }
             finally
             {
+                Time.captureDeltaTime = previousStep;
                 InputSystem.RemoveDevice(keyboard);
                 settings.backgroundBehavior = backgroundBehavior;
 #if UNITY_EDITOR

@@ -40,6 +40,8 @@ namespace TheLastWatcher.MapGen
                 throw new InvalidOperationException("Bake the reserve lowland mask before planting the adult forest.");
             var flags = mask.GetData<byte>();
             var routeMask = ReserveVisualUpgrade.TerrainPlantingMask(terrain, true);
+            var water = ReserveRepair.Wet(terrain, 4);
+            var mast = GameObject.Find("RadioMast").transform.position - terrain.GetPosition();
             var data = terrain.terrainData;
             var size = data.size;
             var origin = terrain.GetPosition();
@@ -100,6 +102,8 @@ namespace TheLastWatcher.MapGen
                 var u = point.x / size.x;
                 var v = point.y / size.z;
                 if (u <= 0f || u >= 1f || v <= 0f || v >= 1f) return false;
+                if (water[(int)(v * water.GetLength(0)), (int)(u * water.GetLength(1))] ||
+                    (point - new Vector2(mast.x, mast.z)).sqrMagnitude < 100f) return false;
                 var maskWidth = Forest.PlantingMaskSide;
                 var flagsAt = flags[(int)(v * maskWidth) * maskWidth + (int)(u * maskWidth)];
                 var accepted = existing ? Forest.LowlandBiome : Forest.PlantingAllowed;

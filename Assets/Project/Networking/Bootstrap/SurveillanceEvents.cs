@@ -11,7 +11,7 @@ namespace TheLastWatch.Networking.Bootstrap
         {
             internal readonly List<Incident> Calls = new();
             internal string Id, Title, Detail;
-            internal bool Overview, Camp, Wide, Located, SideAngle, UsedSideAngle;
+            internal bool Overview, Camp, Located, SideAngle, UsedSideAngle;
             internal Vector3 Centre, Point, Eye;
             internal float Zoom;
             internal Quaternion Rotation;
@@ -45,7 +45,6 @@ namespace TheLastWatch.Networking.Bootstrap
             var hearth = site ? site.transform.Find("Campfire") : null;
             if (!hearth) return;
             views[index].Camp = true;
-            views[index].Wide = sector == ReserveSectors.ForestLake;
             views[index].Centre = hearth.position;
         }
 
@@ -75,9 +74,9 @@ namespace TheLastWatch.Networking.Bootstrap
             nextPoll = 0;
         }
 
-        internal bool Poll(double now)
+        internal bool Poll(double now, bool force = false)
         {
-            if (!root || now < nextPoll) return false;
+            if (!root || (!force && now < nextPoll)) return false;
             nextPoll = now + .2;
             foreach (var view in views) view.Calls.Clear();
             if (root.Session.State == GameSessionState.Running)
@@ -181,8 +180,8 @@ namespace TheLastWatch.Networking.Bootstrap
         {
             var view = views[channel];
             bool focus = view.Id != null && !view.Overview && view.Located && view.Zoom > 0;
-            // Preserve the authored field of view for both lake posts outside incident tracking.
-            if ((!view.Camp || view.Wide) && !focus) { view.LastFrame = 0; return; }
+            // Preserve the authored field of view for all posts outside incident tracking.
+            if (!focus) { view.LastFrame = 0; return; }
             bool secondary = !view.Camp || (focus && view.SideAngle);
             if (secondary) camera.transform.position = view.Eye;
             if (view.UsedSideAngle != secondary) view.LastFrame = 0;
@@ -198,6 +197,8 @@ namespace TheLastWatch.Networking.Bootstrap
             // Smooth optical movement on the selected camp. Cut directly between different posts.
             float blend = !full || !view.Camp || view.LastFrame <= 0 || now-view.LastFrame > .4
                 ? 1 : 1-Mathf.Exp(-5*(float)(now-view.LastFrame));
+            // Stop sub-pixel drift so the fixed camera can reuse its culled instance list.
+            if (Mathf.Abs(view.Field-field) < .008f && Quaternion.Angle(view.Rotation,rotation) < .04f) blend = 1;
             view.Rotation = blend == 1 ? rotation : Quaternion.Slerp(view.Rotation,rotation,blend);
             view.Field = Mathf.Lerp(view.Field,field,blend);
             view.LastFrame = full ? now : 0;

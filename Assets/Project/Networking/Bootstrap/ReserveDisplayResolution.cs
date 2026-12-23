@@ -12,7 +12,8 @@ namespace TheLastWatch.Networking.Bootstrap
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void MatchPresentedSurface()
         {
-            if (Application.isEditor || Application.platform != RuntimePlatform.OSXPlayer) return;
+            if (Application.platform != RuntimePlatform.OSXPlayer &&
+                Application.platform != RuntimePlatform.WindowsPlayer) return;
             var display = Display.main;
             int surfaceWidth = display.systemWidth, surfaceHeight = display.systemHeight;
             var oversized = surfaceWidth > 0 && surfaceHeight > 0 &&

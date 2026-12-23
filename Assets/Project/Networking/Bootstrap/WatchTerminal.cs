@@ -131,8 +131,9 @@ namespace TheLastWatch.Networking.Bootstrap
         private void Receive(string message, string trace, LogType type) => Write("[" + type + "] " + message);
         private void Write(string message)
         {
-            foreach (var row in message.Split('\n').Take(14))
+            foreach (var lineText in message.Split('\n').Take(14))
             {
+                var row = lineText.TrimEnd('\r');
                 log.Enqueue(row.Length > 92 ? row.Substring(0, 89) + "..." : row);
                 if (log.Count > 14) log.Dequeue();
             }

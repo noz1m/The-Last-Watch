@@ -1,0 +1,92 @@
+name: Release desktop players
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+concurrency: release-${{ github.ref }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: StandaloneWindows64
+            folder: Windows
+            method: DesktopBuild.Windows
+          - target: StandaloneOSX
+            folder: macOS
+            method: AutonomousBuildMac.BuildStaging
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          unityVersion: auto
+          targetPlatform: ${{ matrix.target }}
+          buildMethod: TheLastWatcher.MapGen.${{ matrix.method }}
+          versioning: None
+      - name: Preserve executable bits and symlinks
+        run: tar -C Builds -cf "${{ matrix.folder }}.tar" "${{ matrix.folder }}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ matrix.folder }}
+          path: ${{ matrix.folder }}.tar
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          merge-multiple: true
+          path: Builds
+      - name: Sign locally and verify both archives
+        run: |
+          mkdir -p Builds
+          tar -xf Builds/Windows.tar -C Builds
+          tar -xf Builds/macOS.tar -C Builds
+          app="Builds/macOS/The Last Watch.app"
+          chmod +x "$app/Contents/MacOS/The Last Watch"
+          codesign --force --deep --sign - "$app"
+          bash Tools/package-release.sh
+      - name: Publish complete release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sed "s/RELEASE_TAG/$GITHUB_REF_NAME/g" .github/player-notes.md > notes.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "The Last Watch $GITHUB_REF_NAME" --notes-file notes.md \
+            Builds/Release/TheLastWatch-{Windows,macOS}.zip Builds/Release/SHA256SUMS.txt

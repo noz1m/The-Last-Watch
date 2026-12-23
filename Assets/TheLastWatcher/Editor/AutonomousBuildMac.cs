@@ -8,10 +8,47 @@ using Debug = UnityEngine.Debug;
 
 namespace TheLastWatcher.MapGen
 {
+    public static class DesktopBuild
+    {
+        [MenuItem("Tools/The Last Watch/Build Windows x64")]
+        public static void Windows()
+        {
+            var folder = Path.Combine("Builds", "Windows");
+            var output = Path.Combine(folder, "The Last Watch.exe");
+            Build(BuildTarget.StandaloneWindows64, output);
+            RequireFile(output);
+            RequireFile(Path.Combine(folder, "UnityPlayer.dll"));
+            RequireFile(Path.Combine(folder, "The Last Watch_Data", "globalgamemanagers"));
+            RequireFile(Path.Combine(folder, "The Last Watch_Data", "Managed", "TheLastWatch.Bootstrap.dll"));
+            RequireFile(Path.Combine(folder, "MonoBleedingEdge", "EmbedRuntime", "mono-2.0-bdwgc.dll"));
+            Debug.Log("Windows x64 build verified: " + output);
+        }
+
+        internal static void Build(BuildTarget target, string output)
+        {
+            if (!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Standalone, target))
+                throw new InvalidOperationException($"Install Unity Build Support for {target}.");
+            Directory.CreateDirectory(Path.GetDirectoryName(output));
+            var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+            {
+                scenes = new[] { "Assets/Scenes/ReserveStartup.unity", "Assets/Scenes/LastWatchPrototype.unity" },
+                locationPathName = output,
+                target = target,
+                options = BuildOptions.StrictMode
+            });
+            if (report.summary.result != BuildResult.Succeeded || report.summary.totalErrors != 0)
+                throw new InvalidOperationException($"{target}: {report.summary.result}, errors={report.summary.totalErrors}");
+        }
+
+        internal static void RequireFile(string path)
+        {
+            if (!File.Exists(path) || new FileInfo(path).Length == 0)
+                throw new IOException("Missing or empty build file: " + path);
+        }
+    }
+
     public static class AutonomousBuildMac
     {
-        private const string StartupPath = "Assets/Scenes/ReserveStartup.unity";
-        private const string ScenePath = "Assets/Scenes/LastWatchPrototype.unity";
         private const string StagingPath = "Builds/macOS/The Last Watch.app";
         internal static readonly string DesktopPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "The Last Watch.app");
@@ -24,36 +61,12 @@ namespace TheLastWatcher.MapGen
 
         private static void Build(bool deploy)
         {
-            Debug.Log("[BuildMac] Starting macOS staging build -> " + StagingPath);
-            Directory.CreateDirectory("Builds/macOS");
-
-            var options = new BuildPlayerOptions
-            {
-                scenes = new[] { StartupPath, ScenePath },
-                locationPathName = StagingPath,
-                target = BuildTarget.StandaloneOSX,
-                options = BuildOptions.None
-            };
-
-            var report = BuildPipeline.BuildPlayer(options);
-            if (report.summary.result != BuildResult.Succeeded || report.summary.totalErrors > 0)
-            {
-                Debug.LogError($"[BuildMac] Build FAILED: {report.summary.result}, errors={report.summary.totalErrors}");
-                EditorApplication.Exit(1);
-                return;
-            }
-
-            var stagingBinary = Path.Combine(StagingPath, "Contents/MacOS/The Last Watch");
-            var stagingPlist = Path.Combine(StagingPath, "Contents/Info.plist");
-            if (!File.Exists(stagingBinary) || !File.Exists(stagingPlist))
-            {
-                Debug.LogError("[BuildMac] Staging verification FAILED: missing binary or Info.plist.");
-                EditorApplication.Exit(1);
-                return;
-            }
-
-            var sizeMb = report.summary.totalSize / (1024f * 1024f);
-            Debug.Log($"[BuildMac] Staging build VERIFIED: {StagingPath} ({sizeMb:F1} MB, 0 errors).");
+            if (deploy && Application.platform != RuntimePlatform.OSXEditor)
+                throw new PlatformNotSupportedException("Desktop .app deployment requires macOS.");
+            DesktopBuild.Build(BuildTarget.StandaloneOSX, StagingPath);
+            DesktopBuild.RequireFile(Path.Combine(StagingPath, "Contents", "MacOS", "The Last Watch"));
+            DesktopBuild.RequireFile(Path.Combine(StagingPath, "Contents", "Info.plist"));
+            Debug.Log("[BuildMac] Staging build verified: " + StagingPath);
 
             if (!deploy) return;
 
